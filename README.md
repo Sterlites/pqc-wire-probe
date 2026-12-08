@@ -4,21 +4,38 @@ Zero-dependency pure-Node.js (`>= 20.0.0`) RFC 8446 TLS 1.3 Post-Quantum Cryptog
 
 Live public observatory: **https://siteforensic.tech/pqc-index**
 
-## Architecture & Wire Methodology
+## Empirical Baseline Findings (`58`-Domain Snapshot)
 
-`pqc-wire-probe` constructs raw RFC 8446 TLS 1.3 `ClientHello` frames over `node:net` sockets without relying on local OpenSSL binaries, native bindings, or third-party npm packages:
+Automatically computed from `data/pqc-index.json` (snapshot `2026-12-08T15:51:55.988Z`, probe `2.5.0-rfc8446-fips203`):
 
-- **Chrome-Aligned Dual Key-Share `ClientHello` (`> 1,460 B`):** Advertises NIST FIPS 203 hybrid and pure ML-KEM named groups (`0x11ec` `X25519MLKEM768`, `0x11eb` `SecP256r1MLKEM768`, `0x11ed` `SecP384r1MLKEM1024`, `0x0200–0x0202` pure ML-KEM) alongside stale pre-standard Kyber drafts (`0x6399`, `0xfe31`) and classical ECDHE (`X25519`, `secp256r1`, `secp384r1`).
-- **TCP MSS Fragmentation & Middlebox Intolerance Detection:** Because a hybrid ML-KEM-768 key share (`1,216 B`) pushes the `ClientHello` past a standard 1,460-byte TCP segment (`~1,536 B`), legacy middleboxes and firewalls can drop, reset, or alert on the handshake. When the PQC `ClientHello` fails (TLS alert, timeout, reset, or EOF) while a compact classical `ClientHello` succeeds, the probe flags `middleboxIntolerance: true`.
-- **RFC 8446 HelloRetryRequest (HRR) Detection:** Detects the RFC 8446 HRR magic `ServerHello.random` (`CF 21 AD 74 ...`) and records `hrrRequestedGroup`.
-- **TLS 1.2 Forward Secrecy & Legacy Protocol Telemetry:** Audits TLS 1.2 fallback ciphers (`ecdhe_pfs` vs. `rsa_no_pfs`) and, in `--deep` mode, records informational TLS 1.0/1.1 acceptance and PQC vs. classical handshake latency delta while preserving **100% deterministic score parity** between `live` and `deep` modes.
-- **RFC 6890 Socket-Level IP Guard:** `src/ipGuard.ts` enforces DNS-rebinding-safe lookups blocking RFC 1918, loopback, link-local/metadata, and RFC 6890 documentation ranges (`192.0.0.0/24`, `192.0.2.0/24`) while permitting public `192.0.66.0/24` space.
+| Metric | Measured Result |
+| --- | --- |
+| Scored domains | **58 / 58** (0 unreachable) |
+| NIST FIPS 203 (`X25519MLKEM768`) adoption | **64%** (37 / 58) |
+| Edge/CDN inheritance among FIPS 203 hosts | **84%** (31 / 37 via `edge_cdn`; Cloudflare alone: 15 / 37, 41%) |
+| TLS 1.2-only hosts (no TLS 1.3) | **11** (19%), including **2** non-PFS RSA hosts (`stanford.edu`, `energy.gov`) |
+| TLS 1.2 downgrade fallback enabled | **100%** |
 
-## CLI Usage
+## Measured Throughput & Compute Profile
 
-No `npm install` is required when running from this repository on Node.js 20+:
+Measured on US-egress GitHub Actions `ubuntu-latest` (`--concurrency 4 --per-host-delay 150 --mode deep`):
+
+| Benchmark | Measured Value |
+| --- | --- |
+| Throughput | **10.79 domains/sec** |
+| Per-host latency (p50 / p95) | **128 ms** p50 / **360 ms** p95 |
+| CPU cost | **27.3 ms** CPU/domain (**273 CPU-sec** per 10,000 domains) |
+| Peak memory (RSS) | **97 MB** |
+| Probe error rate | **0.0%** (58 / 58 scored; 10 / 10 native `tls.connect` live-parity pass) |
+
+## Quick Start / CLI Usage
+
+No `npm install` is required on Node.js 20+:
 
 ```bash
+git clone https://github.com/Sterlites/pqc-wire-probe.git
+cd pqc-wire-probe
+
 # Standard fast probe (live mode, <= 1,400 ms budget)
 node bin/pqc-probe.mjs cloudflare.com
 
@@ -29,10 +46,38 @@ node bin/pqc-probe.mjs whitehouse.gov --deep
 node bin/pqc-probe.mjs stripe.com --json
 ```
 
+### Sample CLI Output
+
+```text
+$ node bin/pqc-probe.mjs cloudflare.com
+
+PQC Wire Probe — cloudflare.com
+========================================
+  Status:           Quantum-Safe Transport (FIPS 203) [quantum_safe_transport]
+  Score / Grade:    94/100 (A) | HNDL Risk: MODERATE
+  Compliance Tier:  NIST FIPS 203 (Standardized ML-KEM)
+  Mode / Duration:  live (151 ms)
+
+Transport & Key Exchange (RFC 8446)
+  Protocol:         TLSv1.3
+  Negotiated Group: X25519MLKEM768 (0x11ec)
+  NIST Standard:    NIST FIPS 203 (ML-KEM-768 + X25519)
+  HRR Detected:     No
+  Middlebox Issue:  No
+
+Legacy Fallback & Attribution
+  TLS 1.2 Fallback: Allowed | PFS: ecdhe_pfs (ECDHE-ECDSA-AES128-GCM-SHA256)
+  TLS Termination:  edge_cdn (Cloudflare)
+```
+
+By contrast, a TLS 1.2-only non-PFS RSA host such as `energy.gov` reports `0/100 (F) | HNDL Risk: CRITICAL | Negotiated Group: RSA (TLS 1.2 No-PFS) | PFS: rsa_no_pfs (AES256-GCM-SHA384)`.
+
 ## Programmatic ESM API
 
+Import directly from a local clone:
+
 ```js
-import { probePqcReadiness, enrichPqcAttribution } from 'pqc-wire-probe';
+import { probePqcReadiness, enrichPqcAttribution } from './dist/index.js';
 
 const result = await probePqcReadiness('cloudflare.com', {
   mode: 'live',      // 'live' | 'deep'
@@ -49,6 +94,22 @@ console.log({
   hndlRisk: result.hndlRisk,
 });
 ```
+
+Or install directly from GitHub in another Node.js project:
+
+```bash
+npm install github:Sterlites/pqc-wire-probe
+```
+
+## Architecture & Wire Methodology
+
+`pqc-wire-probe` constructs raw RFC 8446 TLS 1.3 `ClientHello` frames over `node:net` sockets without relying on local OpenSSL binaries, native bindings, or third-party npm packages:
+
+- **Chrome-Aligned Dual Key-Share `ClientHello` (`> 1,460 B`):** Advertises NIST FIPS 203 hybrid and pure ML-KEM named groups (`0x11ec` `X25519MLKEM768`, `0x11eb` `SecP256r1MLKEM768`, `0x11ed` `SecP384r1MLKEM1024`, `0x0200–0x0202` pure ML-KEM) alongside stale pre-standard Kyber drafts (`0x6399`, `0xfe31`) and classical ECDHE (`X25519`, `secp256r1`, `secp384r1`).
+- **TCP MSS Fragmentation & Middlebox Intolerance Detection:** Because a hybrid ML-KEM-768 key share (`1,216 B`) pushes the `ClientHello` past a standard 1,460-byte TCP segment (`~1,536 B`), legacy middleboxes and firewalls can drop, reset, or alert on the handshake. When the PQC `ClientHello` fails (TLS alert, timeout, reset, or EOF) while a compact classical `ClientHello` succeeds, the probe flags `middleboxIntolerance: true`.
+- **RFC 8446 HelloRetryRequest (HRR) Detection:** Detects the RFC 8446 HRR magic `ServerHello.random` (`CF 21 AD 74 ...`) and records `hrrRequestedGroup`.
+- **TLS 1.2 Forward Secrecy & Legacy Protocol Telemetry:** Audits TLS 1.2 fallback ciphers (`ecdhe_pfs` vs. `rsa_no_pfs`) and, in `--deep` mode, records informational TLS 1.0/1.1 acceptance and PQC vs. classical handshake latency delta while preserving **100% deterministic score parity** between `live` and `deep` modes.
+- **RFC 6890 Socket-Level IP Guard:** `src/ipGuard.ts` enforces DNS-rebinding-safe lookups blocking RFC 1918, loopback, link-local/metadata, and RFC 6890 documentation ranges (`192.0.0.0/24`, `192.0.2.0/24`) without over-blocking adjacent public IPv4 space (e.g., `192.0.66.0/24`).
 
 ## Native `tls.connect` 10-Domain Parity Verification
 
