@@ -40,6 +40,18 @@ export interface PqcRemediationPatch {
     description: string;
     snippet: string;
 }
+export interface PqcRedirectTargetSummary {
+    host: string;
+    pqcScore: number | null;
+    grade: string;
+    negotiatedProtocol: string;
+    negotiatedGroup: string | null;
+    negotiatedGroupCode: string | null;
+    complianceTier: PqcComplianceTier;
+    terminationLayer?: string;
+    terminationProvider?: string | null;
+    apexSplitGap: boolean;
+}
 export interface PqcReadinessResult {
     host: string;
     probedAt: string;
@@ -100,6 +112,7 @@ export interface PqcReadinessResult {
         recommendedAction: string;
     };
     remediationPatches: PqcRemediationPatch[];
+    redirectTargetPqc?: PqcRedirectTargetSummary;
 }
 export declare const HRR_RANDOM: Buffer<ArrayBuffer>;
 export interface NamedGroupMeta {
@@ -175,6 +188,14 @@ export declare function classifyTerminationAttribution(hints?: PqcAttributionHin
  * Enriches an existing PqcReadinessResult with Edge/CDN vs. Origin attribution
  * from already-collected HTTP/DNS/CDN signals without any network I/O.
  */
+/**
+ * Reconciles primary (requested host) and secondary (HTTP redirect target) PQC probe results.
+ * - If primary is unreachable/inconclusive, falls back cleanly to a reachable redirect target.
+ * - If primary IS reachable (including legacy_critical), preserves primary as the authoritative
+ *   score for the requested host (matching /pqc-index & openssl s_client) and attaches the
+ *   redirect target telemetry under `redirectTargetPqc` with `apexSplitGap`.
+ */
+export declare function reconcileRedirectPqcResult(primary: PqcReadinessResult | null, redirectProbe: PqcReadinessResult | null, requestedHost?: string, finalHost?: string): PqcReadinessResult | null;
 export declare function enrichPqcAttribution(result: PqcReadinessResult | null, hints?: PqcAttributionHints | null): PqcReadinessResult | null;
 export interface ScoreBreakdownInput {
     certValid: boolean;

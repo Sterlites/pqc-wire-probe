@@ -815,6 +815,56 @@ export function classifyTerminationAttribution(hints) {
  * Enriches an existing PqcReadinessResult with Edge/CDN vs. Origin attribution
  * from already-collected HTTP/DNS/CDN signals without any network I/O.
  */
+/**
+ * Reconciles primary (requested host) and secondary (HTTP redirect target) PQC probe results.
+ * - If primary is unreachable/inconclusive, falls back cleanly to a reachable redirect target.
+ * - If primary IS reachable (including legacy_critical), preserves primary as the authoritative
+ *   score for the requested host (matching /pqc-index & openssl s_client) and attaches the
+ *   redirect target telemetry under `redirectTargetPqc` with `apexSplitGap`.
+ */
+export function reconcileRedirectPqcResult(primary, redirectProbe, requestedHost, finalHost) {
+    const primaryUnreachable = !primary || primary.status === 'probe_inconclusive' || primary.probeInconclusive === true;
+    const redirectReachable = Boolean(redirectProbe && redirectProbe.status !== 'probe_inconclusive' && redirectProbe.probeInconclusive !== true);
+    if (primaryUnreachable) {
+        if (redirectReachable && redirectProbe) {
+            return {
+                ...redirectProbe,
+                host: redirectProbe.host || finalHost || requestedHost || '',
+            };
+        }
+        return primary;
+    }
+    const normalizedPrimary = {
+        ...primary,
+        host: primary.host || requestedHost || '',
+    };
+    if (!redirectReachable || !redirectProbe) {
+        return normalizedPrimary;
+    }
+    const targetHost = redirectProbe.host || finalHost || '';
+    if (!targetHost || targetHost.toLowerCase() === normalizedPrimary.host.toLowerCase()) {
+        return normalizedPrimary;
+    }
+    const negotiatedProtocol = redirectProbe.negotiatedProtocol ||
+        redirectProbe.certificate?.protocol ||
+        (redirectProbe.tls13Supported ? 'TLSv1.3' : redirectProbe.tls12FallbackAllowed ? 'TLSv1.2' : 'Unknown');
+    const apexSplitGap = !normalizedPrimary.pqcKeyExchangeSupported && Boolean(redirectProbe.pqcKeyExchangeSupported);
+    return {
+        ...normalizedPrimary,
+        redirectTargetPqc: {
+            host: targetHost,
+            pqcScore: typeof redirectProbe.pqcScore === 'number' ? redirectProbe.pqcScore : null,
+            grade: redirectProbe.grade || 'N/A',
+            negotiatedProtocol,
+            negotiatedGroup: redirectProbe.negotiatedGroup ?? null,
+            negotiatedGroupCode: redirectProbe.negotiatedGroupCode ?? null,
+            complianceTier: redirectProbe.complianceTier || 'unknown',
+            terminationLayer: redirectProbe.terminationLayer,
+            terminationProvider: redirectProbe.terminationProvider ?? null,
+            apexSplitGap,
+        },
+    };
+}
 export function enrichPqcAttribution(result, hints) {
     if (!result)
         return null;
