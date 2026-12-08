@@ -1,0 +1,59 @@
+domain,name,category
+cloudflare.com,Cloudflare,Cloud & Edge
+netlify.com,Netlify,Cloud & Edge
+vercel.com,Vercel,Cloud & Edge
+fastly.com,Fastly,Cloud & Edge
+github.com,GitHub,Cloud & Edge
+akamai.com,Akamai,Cloud & Edge
+openai.com,OpenAI,Frontier AI & DevTools
+anthropic.com,Anthropic,Frontier AI & DevTools
+huggingface.co,Hugging Face,Frontier AI & DevTools
+linear.app,Linear,Frontier AI & DevTools
+supabase.com,Supabase,Frontier AI & DevTools
+stripe.com,Stripe,Fintech & SaaS
+coinbase.com,Coinbase,Fintech & SaaS
+shopify.com,Shopify,Fintech & SaaS
+figma.com,Figma,Fintech & SaaS
+notion.so,Notion,Fintech & SaaS
+producthunt.com,Product Hunt,Tech Ecosystems
+intro.co,Intro.co,Tech Ecosystems
+noexcuses.tech,No Excuses Fund,Tech Ecosystems
+ycombinator.com,Y Combinator,Tech Ecosystems
+google.com,Google,Global Platforms
+apple.com,Apple,Global Platforms
+microsoft.com,Microsoft,Global Platforms
+amazon.com,Amazon,Global Platforms
+wikipedia.org,Wikipedia,Global Platforms
+cisa.gov,CISA,U.S. Government (.gov)
+nist.gov,NIST,U.S. Government (.gov)
+whitehouse.gov,White House,U.S. Government (.gov)
+usa.gov,USA.gov,U.S. Government (.gov)
+nasa.gov,NASA,U.S. Government (.gov)
+irs.gov,IRS,U.S. Government (.gov)
+ssa.gov,Social Security Administration,U.S. Government (.gov)
+defense.gov,U.S. Dept. of Defense,U.S. Government (.gov)
+jpmorganchase.com,JPMorgan Chase,Banking & Finance
+bankofamerica.com,Bank of America,Banking & Finance
+wellsfargo.com,Wells Fargo,Banking & Finance
+goldmansachs.com,Goldman Sachs,Banking & Finance
+visa.com,Visa,Banking & Finance
+mastercard.com,Mastercard,Banking & Finance
+schwab.com,Charles Schwab,Banking & Finance
+mayoclinic.org,Mayo Clinic,Healthcare
+clevelandclinic.org,Cleveland Clinic,Healthcare
+nih.gov,National Institutes of Health,Healthcare
+cdc.gov,CDC,Healthcare
+kaiserpermanente.org,Kaiser Permanente,Healthcare
+uhc.com,UnitedHealthcare,Healthcare
+lockheedmartin.com,Lockheed Martin,Defense & Energy
+rtx.com,RTX,Defense & Energy
+northropgrumman.com,Northrop Grumman,Defense & Energy
+energy.gov,U.S. Dept. of Energy,Defense & Energy
+exxonmobil.com,ExxonMobil,Defense & Energy
+chevron.com,Chevron,Defense & Energy
+mit.edu,MIT,Higher Education
+stanford.edu,Stanford University,Higher Education
+harvard.edu,Harvard University,Higher Education
+berkeley.edu,UC Berkeley,Higher Education
+cmu.edu,Carnegie Mellon University,Higher Education
+caltech.edu,Caltech,Higher Education

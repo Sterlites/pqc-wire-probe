@@ -1,0 +1,47 @@
+{
+  "name": "pqc-wire-probe",
+  "version": "2.5.0",
+  "description": "Zero-dependency pure-Node RFC 8446 TLS 1.3 Post-Quantum Cryptography (NIST FIPS 203 ML-KEM) wire probe, live-parity verifier, and CC0 observatory dataset.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "fips-203",
+    "tls-1.3",
+    "rfc-8446",
+    "x25519mlkem768",
+    "security",
+    "cryptography"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "pqc-wire-probe": "./bin/pqc-probe.mjs"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "scripts",
+    "data",
+    "README.md",
+    "LICENSE",
+    "DATA-LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test tests/*.test.mjs",
+    "verify:live-parity": "node scripts/verify-live-parity.mjs",
+    "audit:batch": "node scripts/batch-audit.mjs"
+  },
+  "dependencies": {},
+  "pqcProbeVersion": "2.5.0-rfc8446-fips203"
+}
