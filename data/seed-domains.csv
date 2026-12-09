@@ -57,3 +57,61 @@ harvard.edu,Harvard University,Higher Education
 berkeley.edu,UC Berkeley,Higher Education
 cmu.edu,Carnegie Mellon University,Higher Education
 caltech.edu,Caltech,Higher Education
+ox.ac.uk,University of Oxford,Higher Education
+cam.ac.uk,University of Cambridge,Higher Education
+ethz.ch,ETH Zurich,Higher Education
+gitlab.com,GitLab,Cloud & Edge
+digitalocean.com,DigitalOcean,Cloud & Edge
+oracle.com,Oracle,Cloud & Edge
+perplexity.ai,Perplexity AI,Frontier AI & DevTools
+mistral.ai,Mistral AI,Frontier AI & DevTools
+cursor.com,Cursor,Frontier AI & DevTools
+paypal.com,PayPal,Fintech & SaaS
+atlassian.com,Atlassian,Fintech & SaaS
+salesforce.com,Salesforce,Fintech & SaaS
+slack.com,Slack,Fintech & SaaS
+fda.gov,FDA,U.S. Government (.gov)
+sec.gov,SEC,U.S. Government (.gov)
+treasury.gov,U.S. Dept. of the Treasury,U.S. Government (.gov)
+americanexpress.com,American Express,Banking & Finance
+fidelity.com,Fidelity Investments,Banking & Finance
+blackrock.com,BlackRock,Banking & Finance
+citi.com,Citigroup,Banking & Finance
+morganstanley.com,Morgan Stanley,Banking & Finance
+capitalone.com,Capital One,Banking & Finance
+att.com,AT&T,Telecom & ISPs
+verizon.com,Verizon,Telecom & ISPs
+t-mobile.com,T-Mobile,Telecom & ISPs
+comcast.com,Comcast,Telecom & ISPs
+vodafone.com,Vodafone,Telecom & ISPs
+telekom.com,Deutsche Telekom,Telecom & ISPs
+walmart.com,Walmart,Retail & E-Commerce
+target.com,Target,Retail & E-Commerce
+costco.com,Costco,Retail & E-Commerce
+homedepot.com,The Home Depot,Retail & E-Commerce
+ebay.com,eBay,Retail & E-Commerce
+etsy.com,Etsy,Retail & E-Commerce
+nytimes.com,The New York Times,Media & Entertainment
+bbc.com,BBC,Media & Entertainment
+reuters.com,Reuters,Media & Entertainment
+netflix.com,Netflix,Media & Entertainment
+spotify.com,Spotify,Media & Entertainment
+reddit.com,Reddit,Media & Entertainment
+crowdstrike.com,CrowdStrike,Cybersecurity & Identity
+paloaltonetworks.com,Palo Alto Networks,Cybersecurity & Identity
+okta.com,Okta,Cybersecurity & Identity
+1password.com,1Password,Cybersecurity & Identity
+proton.me,Proton,Cybersecurity & Identity
+signal.org,Signal,Cybersecurity & Identity
+nvidia.com,NVIDIA,Semiconductors & Hardware
+amd.com,AMD,Semiconductors & Hardware
+intel.com,Intel,Semiconductors & Hardware
+qualcomm.com,Qualcomm,Semiconductors & Hardware
+arm.com,Arm,Semiconductors & Hardware
+tsmc.com,TSMC,Semiconductors & Hardware
+delta.com,Delta Air Lines,Aviation & Logistics
+united.com,United Airlines,Aviation & Logistics
+ups.com,UPS,Aviation & Logistics
+fedex.com,FedEx,Aviation & Logistics
+uber.com,Uber,Aviation & Logistics
+boeing.com,Boeing,Aviation & Logistics
