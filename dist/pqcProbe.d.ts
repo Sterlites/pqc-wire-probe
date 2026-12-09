@@ -95,7 +95,7 @@ export interface PqcReadinessResult {
     };
     scoreBreakdown?: PqcScoreBreakdownItem[];
     certificate: {
-        valid: boolean;
+        valid: boolean | null;
         protocol: string | null;
         cipher: string | null;
         issuer: string | null;

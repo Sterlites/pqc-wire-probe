@@ -116,7 +116,7 @@ export interface PqcReadinessResult {
   };
   scoreBreakdown?: PqcScoreBreakdownItem[];
   certificate: {
-    valid: boolean;
+    valid: boolean | null;
     protocol: string | null;
     cipher: string | null;
     issuer: string | null;
@@ -766,7 +766,7 @@ async function probeWirePqcWithMiddleboxCheck(
 }
 
 interface CertCryptoDetails {
-  valid: boolean;
+  valid: boolean | null;
   protocol: string | null;
   cipher: string | null;
   issuer: string | null;
@@ -800,7 +800,7 @@ function extractCertSignatureAlgorithm(cert: any, keyAlgorithm: string | null): 
 
 function probeCertCryptoDetails(host: string, timeoutMs: number): Promise<CertCryptoDetails> {
   const makeEmpty = (errorReason?: string): CertCryptoDetails => ({
-    valid: false,
+    valid: null,
     protocol: null,
     cipher: null,
     issuer: null,
@@ -1564,7 +1564,7 @@ export async function probePqcReadiness(
   const { pqcScore, scoreBreakdown } = probeInconclusive
     ? { pqcScore: 0, scoreBreakdown: [] as PqcScoreBreakdownItem[] }
     : computePqcScoreBreakdown({
-        certValid: certDetails.valid,
+        certValid: certDetails.valid === true,
         tls13Supported,
         pqcKeyExchangeSupported,
         complianceTier,
@@ -1599,7 +1599,7 @@ export async function probePqcReadiness(
     status = 'probe_inconclusive';
     statusLabel = 'Probe Inconclusive — Retry Recommended';
     hndlRisk = 'UNKNOWN';
-  } else if (!certDetails.valid || !tls13Supported) {
+  } else if (certDetails.valid !== true || !tls13Supported) {
     status = 'legacy_critical';
     statusLabel = 'Legacy Transport — Urgent Upgrade';
     hndlRisk = 'CRITICAL';
@@ -1742,7 +1742,7 @@ export async function probePqcReadiness(
     keyExchangeVsAuth,
     scoreBreakdown,
     certificate: {
-      valid: certDetails.valid,
+      valid: probeInconclusive ? null : certDetails.valid,
       protocol: certDetails.protocol || (tls13Supported ? 'TLSv1.3' : null),
       cipher: certDetails.cipher,
       issuer: certDetails.issuer,

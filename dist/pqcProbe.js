@@ -540,7 +540,7 @@ function extractCertSignatureAlgorithm(cert, keyAlgorithm) {
 }
 function probeCertCryptoDetails(host, timeoutMs) {
     const makeEmpty = (errorReason) => ({
-        valid: false,
+        valid: null,
         protocol: null,
         cipher: null,
         issuer: null,
@@ -1189,7 +1189,7 @@ export async function probePqcReadiness(host, options) {
     const { pqcScore, scoreBreakdown } = probeInconclusive
         ? { pqcScore: 0, scoreBreakdown: [] }
         : computePqcScoreBreakdown({
-            certValid: certDetails.valid,
+            certValid: certDetails.valid === true,
             tls13Supported,
             pqcKeyExchangeSupported,
             complianceTier,
@@ -1222,7 +1222,7 @@ export async function probePqcReadiness(host, options) {
         statusLabel = 'Probe Inconclusive — Retry Recommended';
         hndlRisk = 'UNKNOWN';
     }
-    else if (!certDetails.valid || !tls13Supported) {
+    else if (certDetails.valid !== true || !tls13Supported) {
         status = 'legacy_critical';
         statusLabel = 'Legacy Transport — Urgent Upgrade';
         hndlRisk = 'CRITICAL';
@@ -1353,7 +1353,7 @@ export async function probePqcReadiness(host, options) {
         keyExchangeVsAuth,
         scoreBreakdown,
         certificate: {
-            valid: certDetails.valid,
+            valid: probeInconclusive ? null : certDetails.valid,
             protocol: certDetails.protocol || (tls13Supported ? 'TLSv1.3' : null),
             cipher: certDetails.cipher,
             issuer: certDetails.issuer,
