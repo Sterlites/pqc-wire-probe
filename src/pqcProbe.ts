@@ -1038,8 +1038,14 @@ export function classifyTerminationAttribution(hints?: PqcAttributionHints | nul
   const servedByHdr = getHeader('x-served-by').toLowerCase();
   const poweredByHdr = getHeader('x-powered-by').toLowerCase();
 
-  // 1. Explicit CDN / Edge headers & detected CDN provider
-  if (headerKeys.includes('cf-ray') || headerKeys.includes('cf-cache-status') || serverHdr.includes('cloudflare') || /cloudflare/i.test(cdn)) {
+  // 1. Explicit CDN / Edge headers, detected CDN provider, or CDN ASN/hosting attribution
+  if (
+    headerKeys.includes('cf-ray') ||
+    headerKeys.includes('cf-cache-status') ||
+    serverHdr.includes('cloudflare') ||
+    /cloudflare/i.test(cdn) ||
+    /cloudflare/i.test(hosting)
+  ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Cloudflare' };
   }
   if (headerKeys.includes('x-vercel-id') || serverHdr.includes('vercel') || /vercel/i.test(cdn) || /vercel/i.test(hosting)) {
@@ -1052,20 +1058,31 @@ export function classifyTerminationAttribution(hints?: PqcAttributionHints | nul
     headerKeys.includes('x-fastly-request-id') ||
     headerKeys.includes('fastly-restarts') ||
     servedByHdr.includes('cache-') ||
-    /fastly/i.test(cdn)
+    /fastly/i.test(cdn) ||
+    /fastly/i.test(hosting)
   ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Fastly' };
   }
-  if (headerKeys.includes('x-amz-cf-id') || headerKeys.includes('x-amz-cf-pop') || serverHdr.includes('cloudfront') || /cloudfront/i.test(cdn) || viaHdr.includes('cloudfront')) {
+  if (
+    headerKeys.includes('x-amz-cf-id') ||
+    headerKeys.includes('x-amz-cf-pop') ||
+    serverHdr.includes('cloudfront') ||
+    /cloudfront/i.test(cdn) ||
+    /cloudfront/i.test(hosting) ||
+    viaHdr.includes('cloudfront')
+  ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'AWS CloudFront' };
   }
   if (
     headerKeys.includes('x-akamai-transformed') ||
     headerKeys.includes('akamai-grn') ||
+    headerKeys.includes('x-akamai-request-id') ||
     headerKeys.includes('x-check-cacheable') ||
     serverHdr.includes('akamaighost') ||
     serverHdr.includes('akamai') ||
-    /akamai/i.test(cdn)
+    viaHdr.includes('akamai') ||
+    /akamai/i.test(cdn) ||
+    /akamai/i.test(hosting)
   ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Akamai' };
   }
@@ -1074,7 +1091,8 @@ export function classifyTerminationAttribution(hints?: PqcAttributionHints | nul
     headerKeys.includes('x-nananana') ||
     (headerKeys.includes('x-rq') && headerKeys.includes('x-ac')) ||
     poweredByHdr.includes('wp vip') ||
-    /automattic|wordpress vip/i.test(cdn)
+    /automattic|wordpress vip/i.test(cdn) ||
+    /automattic|wordpress vip/i.test(hosting)
   ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Automattic / WordPress VIP' };
   }
@@ -1086,15 +1104,31 @@ export function classifyTerminationAttribution(hints?: PqcAttributionHints | nul
     serverHdr === 'ghs' ||
     serverHdr.includes('scaffolding') ||
     viaHdr.includes('google') ||
-    /google cloud cdn|google edge/i.test(cdn)
+    /google cloud cdn|google edge/i.test(cdn) ||
+    /google cloud cdn|google edge/i.test(hosting)
   ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Google Edge' };
   }
-  if (headerKeys.includes('x-azure-ref') || headerKeys.includes('x-fd-healthprobe') || /azure front door/i.test(cdn)) {
+  if (
+    headerKeys.includes('x-azure-ref') ||
+    headerKeys.includes('x-fd-healthprobe') ||
+    /azure front door/i.test(cdn) ||
+    /azure front door/i.test(hosting)
+  ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Azure Front Door' };
   }
-  if (/imperva|incapsula/i.test(cdn) || headerKeys.includes('x-iinfo')) {
+  if (
+    /imperva|incapsula/i.test(cdn) ||
+    /imperva|incapsula/i.test(hosting) ||
+    headerKeys.includes('x-iinfo')
+  ) {
     return { terminationLayer: 'edge_cdn', terminationProvider: 'Imperva' };
+  }
+  if (/sucuri/i.test(cdn) || /sucuri/i.test(hosting) || headerKeys.includes('x-sucuri-id')) {
+    return { terminationLayer: 'edge_cdn', terminationProvider: 'Sucuri' };
+  }
+  if (/edgecast|edgio|verizon digital media/i.test(cdn) || /edgecast|edgio/i.test(hosting)) {
+    return { terminationLayer: 'edge_cdn', terminationProvider: 'Edgecast / Edgio' };
   }
   if (cdn && !/^unknown|none$/i.test(cdn)) {
     return { terminationLayer: 'edge_cdn', terminationProvider: cdn };
