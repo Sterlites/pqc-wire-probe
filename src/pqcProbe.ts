@@ -70,7 +70,8 @@ export interface PqcRedirectTargetSummary {
   complianceTier: PqcComplianceTier;
   terminationLayer?: string;
   terminationProvider?: string | null;
-  apexSplitGap: boolean; // true when requested host fails FIPS 203 but redirect host passes FIPS 203
+  apexSplitGap: boolean; // true when one side of the root<->www/redirect pair supports FIPS 203 and the other does not
+  relationship?: 'redirect_target' | 'root_domain';
 }
 
 export interface PqcReadinessResult {
@@ -134,6 +135,9 @@ export interface PqcReadinessResult {
   };
   remediationPatches: PqcRemediationPatch[];
   redirectTargetPqc?: PqcRedirectTargetSummary;
+  requestedHost?: string;
+  requestedHostUnreachable?: boolean;
+  primaryFallbackReason?: string;
 }
 
 export const HRR_RANDOM = Buffer.from(
@@ -675,13 +679,51 @@ export function evaluateMiddleboxIntolerance(
   };
 }
 
+export interface LiveSubProbeBudgets {
+  wireAttempt1Ms: number;
+  wireRetryCapMs: number;
+  wireRetryMarginMs: number;
+  certTimeoutMs: number;
+  tls12TimeoutMs: number;
+  lastResortMarginMs: number;
+}
+
+/**
+ * Computes strictly bounded live-mode sub-probe timeouts so Promise.all always settles
+ * inside timeoutMs with clean headroom before any outer withTimeout guard fires.
+ */
+export function computeLiveSubProbeBudgets(timeoutMs: number): LiveSubProbeBudgets {
+  const safeTimeout = Math.max(600, Math.floor(timeoutMs));
+  return {
+    wireAttempt1Ms: Math.max(450, Math.floor(safeTimeout * 0.50)),
+    wireRetryCapMs: 450,
+    wireRetryMarginMs: 80,
+    certTimeoutMs: Math.floor(safeTimeout * 0.80),
+    tls12TimeoutMs: Math.floor(safeTimeout * 0.76),
+    lastResortMarginMs: 60,
+  };
+}
+
+/**
+ * Determines whether a PQC probe had zero reachability proof across all three probes
+ * (raw TLS 1.3 wire probe, native cert handshake, and TLS 1.2 fallback probe).
+ */
+export function isProbeResultInconclusive(
+  wireReachable: boolean,
+  certReachable: boolean,
+  tls12Allowed: boolean | null
+): boolean {
+  return !wireReachable && !certReachable && tls12Allowed !== true;
+}
+
 async function probeWirePqcWithMiddleboxCheck(
   host: string,
   timeoutMs: number,
   mode: PqcProbeMode
 ): Promise<WireProbeWithFallbackResult> {
   const startedAt = Date.now();
-  const primaryBudget = mode === 'live' ? Math.max(550, Math.floor(timeoutMs * 0.62)) : Math.max(timeoutMs, 4500);
+  const liveBudgets = computeLiveSubProbeBudgets(timeoutMs);
+  const primaryBudget = mode === 'live' ? liveBudgets.wireAttempt1Ms : Math.max(timeoutMs, 4500);
   const pqcAttempt = await probeWireGroupSingle(host, primaryBudget, OFFERED_PQC_GROUPS, 'pqc_and_x25519');
 
   const pqcFailed = shouldRetryClassicalAfterPqcFailure(pqcAttempt);
@@ -691,12 +733,12 @@ async function probeWirePqcWithMiddleboxCheck(
     const retryBudget =
       mode === 'deep'
         ? Math.max(3500, Math.min(timeoutMs, 4500))
-        : Math.max(0, timeoutMs - elapsed);
+        : Math.min(Math.max(0, timeoutMs - elapsed - liveBudgets.wireRetryMarginMs), liveBudgets.wireRetryCapMs);
 
     if (retryBudget >= 200) {
       const classicalFallback = await probeWireGroupSingle(
         host,
-        mode === 'live' ? Math.min(retryBudget, 550) : retryBudget,
+        retryBudget,
         OFFERED_CLASSICAL_GROUPS,
         'classical_only'
       );
@@ -1102,11 +1144,24 @@ export function classifyTerminationAttribution(hints?: PqcAttributionHints | nul
  *   score for the requested host (matching /pqc-index & openssl s_client) and attaches the
  *   redirect target telemetry under `redirectTargetPqc` with `apexSplitGap`.
  */
+/**
+ * Returns the bare root hostname for a `www.<domain>` host when valid (at least one dot after `www.`),
+ * or null for non-`www.` hosts and invalid bare TLDs (e.g., `www.com`).
+ */
+export function extractBareRootForWww(hostname: string | null | undefined): string | null {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/\.+$/, '');
+  if (!clean.startsWith('www.')) return null;
+  const bare = clean.slice(4);
+  if (!bare || !bare.includes('.') || bare.startsWith('.') || bare.endsWith('.')) return null;
+  return bare;
+}
+
 export function reconcileRedirectPqcResult(
   primary: PqcReadinessResult | null,
   redirectProbe: PqcReadinessResult | null,
   requestedHost?: string,
-  finalHost?: string
+  finalHost?: string,
+  relationship: 'redirect_target' | 'root_domain' = 'redirect_target'
 ): PqcReadinessResult | null {
   const primaryUnreachable = !primary || primary.status === 'probe_inconclusive' || primary.probeInconclusive === true;
   const redirectReachable = Boolean(
@@ -1115,9 +1170,20 @@ export function reconcileRedirectPqcResult(
 
   if (primaryUnreachable) {
     if (redirectReachable && redirectProbe) {
+      const fallbackHost = redirectProbe.host || finalHost || requestedHost || '';
+      const origHost = primary?.host || requestedHost || '';
+      const fallbackReason =
+        primary?.probeError || (primary === null ? 'primary_probe_timeout' : 'primary_probe_inconclusive');
       return {
         ...redirectProbe,
-        host: redirectProbe.host || finalHost || requestedHost || '',
+        host: fallbackHost,
+        ...(origHost && origHost.toLowerCase() !== fallbackHost.toLowerCase()
+          ? {
+              requestedHost: origHost,
+              requestedHostUnreachable: true,
+              primaryFallbackReason: fallbackReason,
+            }
+          : {}),
       };
     }
     return primary;
@@ -1143,7 +1209,7 @@ export function reconcileRedirectPqcResult(
     (redirectProbe.tls13Supported ? 'TLSv1.3' : redirectProbe.tls12FallbackAllowed ? 'TLSv1.2' : 'Unknown');
 
   const apexSplitGap =
-    !normalizedPrimary.pqcKeyExchangeSupported && Boolean(redirectProbe.pqcKeyExchangeSupported);
+    Boolean(normalizedPrimary.pqcKeyExchangeSupported) !== Boolean(redirectProbe.pqcKeyExchangeSupported);
 
   return {
     ...normalizedPrimary,
@@ -1158,6 +1224,7 @@ export function reconcileRedirectPqcResult(
       terminationLayer: redirectProbe.terminationLayer,
       terminationProvider: redirectProbe.terminationProvider ?? null,
       apexSplitGap,
+      relationship,
     },
   };
 }
@@ -1373,11 +1440,13 @@ export async function probePqcReadiness(
   const mode: PqcProbeMode = options?.mode ?? 'live';
   const timeoutMs = options?.timeoutMs ?? (mode === 'live' ? 1350 : 4500);
 
-  const tls12Timeout = Math.min(timeoutMs, mode === 'live' ? 1100 : 4000);
+  const liveBudgets = computeLiveSubProbeBudgets(timeoutMs);
+  const certTimeout = mode === 'live' ? liveBudgets.certTimeoutMs : timeoutMs;
+  const tls12Timeout = mode === 'live' ? liveBudgets.tls12TimeoutMs : Math.min(timeoutMs, 4000);
 
   const [wireResult, initialCertDetails, tls12Res, tls10Supported, tls11Supported] = await Promise.all([
     probeWirePqcWithMiddleboxCheck(cleanHost, timeoutMs, mode),
-    probeCertCryptoDetails(cleanHost, timeoutMs),
+    probeCertCryptoDetails(cleanHost, certTimeout),
     probeTls12Fallback(cleanHost, tls12Timeout),
     mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1', Math.min(timeoutMs, 2000)) : Promise.resolve(null),
     mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1.1', Math.min(timeoutMs, 2000)) : Promise.resolve(null),
@@ -1388,10 +1457,13 @@ export async function probePqcReadiness(
   let certDetails = initialCertDetails;
 
   // Bulletproof native tls.connect last-resort fallback: if raw wire probing failed AND the parallel
-  // native TLS check did not complete, run one bounded native tls.connect before declaring unreachable.
+  // native TLS check did not complete, run one bounded native tls.connect strictly inside timeoutMs.
   const rawWireParsed = Boolean(wireProbe.reachable && (wireProbe.tls13Supported || wireProbe.negotiatedProtocol === 'TLSv1.2'));
   if (!rawWireParsed && !certDetails.reachable) {
-    const remainingBudget = mode === 'live' ? Math.max(0, timeoutMs - (Date.now() - startedAt)) : 3500;
+    const remainingBudget =
+      mode === 'live'
+        ? Math.max(0, timeoutMs - (Date.now() - startedAt) - liveBudgets.lastResortMarginMs)
+        : 3500;
     if (remainingBudget >= 250) {
       const retryCert = await probeCertCryptoDetails(cleanHost, Math.min(remainingBudget, 3500));
       if (retryCert.reachable) {
@@ -1446,7 +1518,11 @@ export async function probePqcReadiness(
   const hrrDetected = Boolean(wireProbe.isHrr);
   const hrrRequestedGroup = hrrDetected ? negotiatedGroup : null;
 
-  const probeInconclusive = !wireProbe.reachable && !certDetails.reachable;
+  const probeInconclusive = isProbeResultInconclusive(
+    wireProbe.reachable,
+    certDetails.reachable,
+    tls12Res.allowed
+  );
   const probeError = probeInconclusive
     ? wireProbe.errorReason || certDetails.errorReason || 'probe_unreachable'
     : null;

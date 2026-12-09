@@ -183,11 +183,84 @@ export function computeDriftFields(prevEntry, newEntry, nowIso) {
   };
 }
 
+const MULTI_PART_PUBLIC_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'gov.uk', 'ac.uk', 'nhs.uk', 'mod.uk',
+  'com.au', 'gov.au', 'edu.au', 'org.au', 'net.au',
+  'co.jp', 'go.jp', 'ac.jp', 'or.jp', 'ne.jp',
+  'com.br', 'gov.br', 'org.br', 'edu.br',
+  'co.in', 'gov.in', 'nic.in', 'ac.in', 'org.in',
+  'co.nz', 'govt.nz', 'ac.nz',
+  'com.sg', 'gov.sg', 'edu.sg',
+  'co.za', 'gov.za', 'ac.za',
+  'com.mx', 'gob.mx', 'edu.mx',
+  'gc.ca', 'gov.ca',
+]);
+
+export function extractRegistrableDomain(hostname) {
+  const clean = String(hostname || '').trim().toLowerCase().replace(/\.+$/, '');
+  const parts = clean.split('.').filter(Boolean);
+  if (parts.length <= 2) return clean;
+  const lastTwo = parts.slice(-2).join('.');
+  if (MULTI_PART_PUBLIC_SUFFIXES.has(lastTwo) && parts.length >= 3) {
+    return parts.slice(-3).join('.');
+  }
+  return lastTwo;
+}
+
+/**
+ * Extracts a canonical redirect target hostname if and only if Location points to a distinct
+ * hostname under the same registrable domain (e.g., irs.gov -> www.irs.gov).
+ */
+export function extractSameRegistrableRedirectHost(originDomain, locationHeader) {
+  if (!originDomain || !locationHeader) return null;
+  const cleanOrigin = String(originDomain).trim().toLowerCase().replace(/\.+$/, '');
+  const rawLoc = Array.isArray(locationHeader) ? locationHeader[0] : String(locationHeader);
+  const trimmedLoc = rawLoc.trim();
+  if (!trimmedLoc) return null;
+  try {
+    const resolved = new URL(trimmedLoc, `https://${cleanOrigin}/`);
+    if (resolved.protocol !== 'https:' && resolved.protocol !== 'http:') return null;
+    const targetHost = resolved.hostname.toLowerCase().replace(/\.+$/, '');
+    if (!targetHost || targetHost === cleanOrigin) return null;
+    const isWwwPair = targetHost === `www.${cleanOrigin}` || cleanOrigin === `www.${targetHost}`;
+    if (!isWwwPair && extractRegistrableDomain(targetHost) !== extractRegistrableDomain(cleanOrigin)) return null;
+    return targetHost;
+  } catch {
+    return null;
+  }
+}
+
+export function buildRedirectTargetPqcSummary(primaryRes, redirectRes, redirectHost) {
+  if (!primaryRes || !redirectRes || isProbeUnreachable(redirectRes)) return null;
+  const host = String(redirectRes.host || redirectHost || '').trim().toLowerCase();
+  if (!host) return null;
+  const negotiatedProtocol =
+    redirectRes.negotiatedProtocol ||
+    redirectRes.certificate?.protocol ||
+    (redirectRes.tls13Supported ? 'TLSv1.3' : redirectRes.tls12FallbackAllowed ? 'TLSv1.2' : 'Unknown');
+  const apexSplitGap =
+    !primaryRes.pqcKeyExchangeSupported && Boolean(redirectRes.pqcKeyExchangeSupported);
+
+  return {
+    host,
+    pqcScore: typeof redirectRes.pqcScore === 'number' ? redirectRes.pqcScore : null,
+    grade: redirectRes.grade || 'N/A',
+    negotiatedProtocol,
+    negotiatedGroup: redirectRes.negotiatedGroup ?? null,
+    negotiatedGroupCode: redirectRes.negotiatedGroupCode ?? null,
+    complianceTier: redirectRes.complianceTier || 'unknown',
+    terminationLayer: redirectRes.terminationLayer || 'unknown',
+    terminationProvider: redirectRes.terminationProvider ?? null,
+    apexSplitGap,
+  };
+}
+
 export function shouldSkipOnResume(existingEntry, currentProbeVersion = CURRENT_PROBE_VERSION) {
   if (!existingEntry) return false;
   if (existingEntry.probeStatus === 'unreachable' || existingEntry.status === 'probe_inconclusive') return false;
   if (existingEntry.pqcScore === null || existingEntry.pqcScore === undefined) return false;
   if (!existingEntry.probeVersion || existingEntry.probeVersion !== currentProbeVersion) return false;
+  if (existingEntry.dualEndpointChecked !== true) return false;
   return true;
 }
 
@@ -247,6 +320,8 @@ export function normalizePqcEntry(
     signatureAlgorithm: unreachable ? null : (res?.certificate?.signatureAlgorithm || null),
     issuer: unreachable ? null : (res?.certificate?.issuer || null),
     probeDurationMs: typeof res?.probeDurationMs === 'number' ? res.probeDurationMs : 0,
+    dualEndpointChecked: true,
+    ...(res?.redirectTargetPqc ? { redirectTargetPqc: res.redirectTargetPqc } : {}),
   };
 
   const drift = computeDriftFields(prevEntry, base, nowIso);
@@ -329,11 +404,11 @@ async function probeViaApi(apiUrl, item, prevEntry, nowIso) {
  * Lightweight parallel HTTP HEAD fetch (redirect: 'manual', <=2,500ms) used to enrich
  * Edge/CDN vs. Origin TLS termination attribution in /pqc-index without slowing down batch runs.
  */
-export async function fetchHeadAttributionHeaders(host, timeoutMs = 2500) {
+export async function fetchHeadAttributionHeaders(host, timeoutMs = 2500, protocol = 'https') {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const resp = await fetch(`https://${host}/`, {
+    const resp = await fetch(`${protocol}://${host}/`, {
       method: 'HEAD',
       redirect: 'manual',
       headers: { 'User-Agent': AGENT_UA },
@@ -445,6 +520,45 @@ async function main() {
       if (!isProbeUnreachable(res)) {
         res = enrichPqcAttribution(res, { headers: headHeaders }) || res;
       }
+
+      // Dual-endpoint parity: detect same-registrable-domain canonical redirect targets (e.g., irs.gov -> www.irs.gov)
+      if (!isProbeUnreachable(res) && probedHost === item.domain) {
+        let redirectHost = extractSameRegistrableRedirectHost(item.domain, headHeaders?.location);
+        if (!redirectHost) {
+          const httpHeaders = await fetchHeadAttributionHeaders(item.domain, 2000, 'http');
+          redirectHost = extractSameRegistrableRedirectHost(item.domain, httpHeaders?.location);
+        }
+
+        if (redirectHost) {
+          const [redirectResRaw, redirectHeaders] = await Promise.all([
+            probePqcReadiness(redirectHost, { mode: opts.mode, timeoutMs: baseTimeout }),
+            fetchHeadAttributionHeaders(redirectHost, 2500),
+          ]);
+          if (!isProbeUnreachable(redirectResRaw)) {
+            const redirectRes = enrichPqcAttribution(redirectResRaw, { headers: redirectHeaders }) || redirectResRaw;
+            const summary = buildRedirectTargetPqcSummary(res, redirectRes, redirectHost);
+            if (summary) {
+              res = { ...res, redirectTargetPqc: summary };
+            }
+          }
+        } else if (!res.pqcKeyExchangeSupported && !item.domain.startsWith('www.')) {
+          // Safety net for legacy/WAF apex hosts that block HEAD: probe www.<domain> directly and
+          // attach redirectTargetPqc only when www.<domain> is reachable and passes FIPS 203.
+          const wwwCandidate = `www.${item.domain}`;
+          const [wwwResRaw, wwwHeaders] = await Promise.all([
+            probePqcReadiness(wwwCandidate, { mode: opts.mode, timeoutMs: baseTimeout }),
+            fetchHeadAttributionHeaders(wwwCandidate, 2500),
+          ]);
+          if (!isProbeUnreachable(wwwResRaw) && wwwResRaw.pqcKeyExchangeSupported === true) {
+            const wwwRes = enrichPqcAttribution(wwwResRaw, { headers: wwwHeaders }) || wwwResRaw;
+            const summary = buildRedirectTargetPqcSummary(res, wwwRes, wwwCandidate);
+            if (summary) {
+              res = { ...res, redirectTargetPqc: summary };
+            }
+          }
+        }
+      }
+
       return normalizePqcEntry(item, res, priorByDomain.get(item.domain) || null, nowIso, probedHost);
     };
   }
@@ -513,6 +627,7 @@ async function main() {
   const hndlExposedCount = scoredEntries.filter((e) => e.hndlRisk === 'HIGH' || e.hndlRisk === 'CRITICAL').length;
   const tls12FallbackCount = scoredEntries.filter((e) => e.tls12FallbackAllowed === true).length;
   const middleboxIntolerantCount = scoredEntries.filter((e) => e.middleboxIntolerance === true).length;
+  const apexSplitGapCount = scoredEntries.filter((e) => e.redirectTargetPqc?.apexSplitGap === true).length;
   const avgScore = scoredEntries.length > 0
     ? Math.round(scoredEntries.reduce((acc, e) => acc + e.pqcScore, 0) / denom)
     : 0;
@@ -539,6 +654,7 @@ async function main() {
       hndlExposedPct: scoredEntries.length > 0 ? Math.round((hndlExposedCount / denom) * 100) : 0,
       tls12FallbackCount,
       tls12FallbackPct: scoredEntries.length > 0 ? Math.round((tls12FallbackCount / denom) * 100) : 0,
+      apexSplitGapCount,
       avgPqcScore: avgScore,
     },
     categories: Array.from(categorySet),

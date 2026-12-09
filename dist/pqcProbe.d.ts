@@ -51,6 +51,7 @@ export interface PqcRedirectTargetSummary {
     terminationLayer?: string;
     terminationProvider?: string | null;
     apexSplitGap: boolean;
+    relationship?: 'redirect_target' | 'root_domain';
 }
 export interface PqcReadinessResult {
     host: string;
@@ -113,6 +114,9 @@ export interface PqcReadinessResult {
     };
     remediationPatches: PqcRemediationPatch[];
     redirectTargetPqc?: PqcRedirectTargetSummary;
+    requestedHost?: string;
+    requestedHostUnreachable?: boolean;
+    primaryFallbackReason?: string;
 }
 export declare const HRR_RANDOM: Buffer<ArrayBuffer>;
 export interface NamedGroupMeta {
@@ -165,6 +169,24 @@ export interface WireProbeWithFallbackResult {
  */
 export declare function shouldRetryClassicalAfterPqcFailure(pqcAttempt: WireGroupProbe): boolean;
 export declare function evaluateMiddleboxIntolerance(pqcAttempt: WireGroupProbe, classicalFallback: WireGroupProbe | null): WireProbeWithFallbackResult;
+export interface LiveSubProbeBudgets {
+    wireAttempt1Ms: number;
+    wireRetryCapMs: number;
+    wireRetryMarginMs: number;
+    certTimeoutMs: number;
+    tls12TimeoutMs: number;
+    lastResortMarginMs: number;
+}
+/**
+ * Computes strictly bounded live-mode sub-probe timeouts so Promise.all always settles
+ * inside timeoutMs with clean headroom before any outer withTimeout guard fires.
+ */
+export declare function computeLiveSubProbeBudgets(timeoutMs: number): LiveSubProbeBudgets;
+/**
+ * Determines whether a PQC probe had zero reachability proof across all three probes
+ * (raw TLS 1.3 wire probe, native cert handshake, and TLS 1.2 fallback probe).
+ */
+export declare function isProbeResultInconclusive(wireReachable: boolean, certReachable: boolean, tls12Allowed: boolean | null): boolean;
 export interface Tls12ProbeResult {
     allowed: boolean | null;
     cipher: string | null;
@@ -195,7 +217,12 @@ export declare function classifyTerminationAttribution(hints?: PqcAttributionHin
  *   score for the requested host (matching /pqc-index & openssl s_client) and attaches the
  *   redirect target telemetry under `redirectTargetPqc` with `apexSplitGap`.
  */
-export declare function reconcileRedirectPqcResult(primary: PqcReadinessResult | null, redirectProbe: PqcReadinessResult | null, requestedHost?: string, finalHost?: string): PqcReadinessResult | null;
+/**
+ * Returns the bare root hostname for a `www.<domain>` host when valid (at least one dot after `www.`),
+ * or null for non-`www.` hosts and invalid bare TLDs (e.g., `www.com`).
+ */
+export declare function extractBareRootForWww(hostname: string | null | undefined): string | null;
+export declare function reconcileRedirectPqcResult(primary: PqcReadinessResult | null, redirectProbe: PqcReadinessResult | null, requestedHost?: string, finalHost?: string, relationship?: 'redirect_target' | 'root_domain'): PqcReadinessResult | null;
 export declare function enrichPqcAttribution(result: PqcReadinessResult | null, hints?: PqcAttributionHints | null): PqcReadinessResult | null;
 export interface ScoreBreakdownInput {
     certValid: boolean;

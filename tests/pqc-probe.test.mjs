@@ -237,7 +237,8 @@ test('pqc-wire-probe standalone test suite (zero dependencies)', async (t) => {
     assert.equal(parsed[0].domain, 'cloudflare.com');
 
     assert.equal(shouldSkipOnResume({ probeStatus: 'ok', pqcScore: 94, probeVersion: '2.0.0-old' }), false);
-    assert.equal(shouldSkipOnResume({ probeStatus: 'ok', pqcScore: 94, probeVersion: CURRENT_PROBE_VERSION }), true);
+    assert.equal(shouldSkipOnResume({ probeStatus: 'ok', pqcScore: 94, probeVersion: CURRENT_PROBE_VERSION }), false);
+    assert.equal(shouldSkipOnResume({ probeStatus: 'ok', pqcScore: 94, probeVersion: CURRENT_PROBE_VERSION, dualEndpointChecked: true }), true);
 
     const unreachable = normalizePqcEntry(
       { domain: 'offline.invalid', name: 'Offline', category: 'Test' },
