@@ -6,15 +6,16 @@ Live public observatory: **https://siteforensic.tech/pqc-index**
 
 ## Empirical Baseline Findings (`58`-Domain Snapshot)
 
-Automatically computed from `data/pqc-index.json` (snapshot `2026-12-08T15:51:55.988Z`, probe `2.5.0-rfc8446-fips203`):
+Automatically computed from `data/pqc-index.json` (snapshot `2026-12-09T04:42:30.858Z`, probe `2.5.0-rfc8446-fips203`):
 
 | Metric | Measured Result |
 | --- | --- |
 | Scored domains | **58 / 58** (0 unreachable) |
-| NIST FIPS 203 (`X25519MLKEM768`) adoption | **64%** (37 / 58) |
-| Edge/CDN inheritance among FIPS 203 hosts | **84%** (31 / 37 via `edge_cdn`; Cloudflare alone: 15 / 37, 41%) |
+| NIST FIPS 203 (`X25519MLKEM768`) adoption | **66%** (38 / 58) |
+| Edge/CDN inheritance among FIPS 203 hosts | **82%** (31 / 38 via `edge_cdn`; Cloudflare alone: 15 / 38, 39%) |
 | TLS 1.2-only hosts (no TLS 1.3) | **11** (19%), including **2** non-PFS RSA hosts (`stanford.edu`, `energy.gov`) |
 | TLS 1.2 downgrade fallback enabled | **100%** |
+| Apex-to-WWW Split-Edge Gaps detected | **16** (bare apex non-PQC while canonical `www.` negotiates FIPS 203) |
 
 ## Measured Throughput & Compute Profile
 
