@@ -1,0 +1,281 @@
+name: Update README
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths-ignore:
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-readme-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[skip readme]')"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.ref_name }}
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Update README status section
+        shell: python
+        run: |
+          from __future__ import annotations
+
+          import os
+          import subprocess
+          from collections import Counter
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          START_MARKER = "<!-- REPO-STATUS:START -->"
+          END_MARKER = "<!-- REPO-STATUS:END -->"
+          README_PATH = Path("README.md")
+
+          EXTENSION_LABELS = {
+              ".c": "C",
+              ".h": "C/C++ Header",
+              ".cc": "C++",
+              ".cpp": "C++",
+              ".hpp": "C++ Header",
+              ".py": "Python",
+              ".rs": "Rust",
+              ".go": "Go",
+              ".js": "JavaScript",
+              ".ts": "TypeScript",
+              ".sh": "Shell",
+              ".yml": "YAML",
+              ".yaml": "YAML",
+              ".json": "JSON",
+              ".toml": "TOML",
+              ".md": "Markdown",
+              ".txt": "Text",
+              ".pcap": "PCAP",
+              ".pcapng": "PCAPNG",
+          }
+
+
+          def run_git(*args: str) -> str:
+              result = subprocess.run(
+                  ["git", *args],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              return result.stdout.strip()
+
+
+          def esc(text: str) -> str:
+              return text.replace("|", "\\|").replace("\r", " ").replace("\n", " ").strip()
+
+
+          def get_tracked_files() -> list[Path]:
+              raw = run_git("ls-files")
+              if not raw:
+                  return []
+              return [Path(line) for line in raw.splitlines() if line.strip()]
+
+
+          def build_tree(files: list[Path], max_entries: int = 40) -> str:
+              top_dirs: dict[str, list[str]] = {}
+              root_files: list[str] = []
+
+              for path in sorted(files):
+                  parts = path.parts
+                  if len(parts) == 1:
+                      root_files.append(parts[0])
+                  else:
+                      top = parts[0]
+                      top_dirs.setdefault(top, [])
+                      entry = parts[1] if len(parts) == 2 else f"{parts[1]}/"
+                      if entry not in top_dirs[top]:
+                          top_dirs[top].append(entry)
+
+              lines: list[str] = []
+              for directory in sorted(top_dirs):
+                  lines.append(f"├── {directory}/")
+                  children = sorted(set(top_dirs[directory]))
+                  for child in children[:8]:
+                      lines.append(f"│   ├── {child}")
+                  if len(children) > 8:
+                      lines.append(f"│   └── ... ({len(children) - 8} more)")
+
+              for filename in root_files:
+                  lines.append(f"├── {filename}")
+
+              if len(lines) > max_entries:
+                  lines = lines[:max_entries] + [f"└── ... ({len(lines) - max_entries} more entries)"]
+              elif lines:
+                  lines[-1] = lines[-1].replace("├── ", "└── ", 1)
+
+              return "\n".join(lines) if lines else "(empty repository)"
+
+
+          def build_language_summary(files: list[Path]) -> list[str]:
+              counts: Counter[str] = Counter()
+              for path in files:
+                  if path.name == "README.md":
+                      continue
+                  ext = path.suffix.lower()
+                  label = EXTENSION_LABELS.get(ext, ext.lstrip(".").upper() if ext else "No extension")
+                  counts[label] += 1
+
+              total = sum(counts.values()) or 1
+              return [
+                  f"| {label} | {count} | {(count / total) * 100:.1f}% |"
+                  for label, count in counts.most_common(8)
+              ]
+
+
+          def build_recent_commits(limit: int = 5) -> list[str]:
+              fmt = "%h%x1f%s%x1f%an%x1f%ad"
+              raw = run_git(
+                  "log",
+                  f"-n{limit * 3}",
+                  "--date=short",
+                  f"--pretty=format:{fmt}",
+              )
+              rows: list[str] = []
+              for line in raw.splitlines():
+                  if not line.strip():
+                      continue
+                  parts = line.split("\x1f")
+                  if len(parts) != 4:
+                      continue
+                  sha, subject, author, date = parts
+                  if "[skip ci]" in subject or "[skip readme]" in subject:
+                      continue
+                  rows.append(f"| `{sha}` | {esc(subject)} | {esc(author)} | {date} |")
+                  if len(rows) >= limit:
+                      break
+              return rows
+
+
+          def build_status_block() -> str:
+              now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+              branch = (
+                  os.environ.get("GITHUB_REF_NAME")
+                  or run_git("rev-parse", "--abbrev-ref", "HEAD")
+                  or "main"
+              )
+              repo_name = os.environ.get("GITHUB_REPOSITORY") or "Sterlites/pqc-wire-probe"
+              total_commits = run_git("rev-list", "--count", "HEAD") or "0"
+              latest_sha = run_git("rev-parse", "--short", "HEAD") or "N/A"
+              latest_subject = esc(run_git("log", "-1", "--pretty=%s") or "N/A")
+              latest_date = run_git("log", "-1", "--date=short", "--pretty=%ad") or "N/A"
+
+              files = get_tracked_files()
+              top_dirs = {p.parts[0] for p in files if len(p.parts) > 1}
+              dir_word = "directory" if len(top_dirs) == 1 else "directories"
+              file_word = "file" if len(files) == 1 else "files"
+              lang_rows = build_language_summary(files)
+              commit_rows = build_recent_commits(limit=5)
+              tree = build_tree(files)
+
+              sections = [
+                  START_MARKER,
+                  f"<!-- Auto-generated by GitHub Actions on {now_utc} -->",
+                  "",
+                  "### Repository Overview",
+                  "",
+                  "| Metric | Value |",
+                  "| :--- | :--- |",
+                  f"| **Repository** | `{repo_name}` |",
+                  f"| **Default Branch** | `{branch}` |",
+                  f"| **Total Commits** | {total_commits} |",
+                  f"| **Tracked Files** | {len(files)} {file_word} ({len(top_dirs)} top-level {dir_word}) |",
+                  f"| **Latest Commit** | `{latest_sha}` — {latest_subject} ({latest_date}) |",
+                  f"| **Last Updated** | {now_utc} |",
+              ]
+
+              if lang_rows:
+                  sections.extend([
+                      "",
+                      "### File Composition",
+                      "",
+                      "| Type | Files | Share |",
+                      "| :--- | ---: | ---: |",
+                      *lang_rows,
+                  ])
+
+              if commit_rows:
+                  sections.extend([
+                      "",
+                      "### Recent Commits",
+                      "",
+                      "| Commit | Message | Author | Date |",
+                      "| :--- | :--- | :--- | :--- |",
+                      *commit_rows,
+                  ])
+
+              sections.extend([
+                  "",
+                  "<details>",
+                  "<summary><strong>Repository Structure</strong></summary>",
+                  "",
+                  "```text",
+                  tree,
+                  "```",
+                  "",
+                  "</details>",
+                  END_MARKER,
+              ])
+
+              return "\n".join(sections)
+
+
+          def main() -> None:
+              block = build_status_block()
+              if not README_PATH.exists():
+                  content = f"# {Path.cwd().name}\n\n## Repository Status\n\n{block}\n"
+                  README_PATH.write_text(content, encoding="utf-8")
+                  return
+
+              original = README_PATH.read_text(encoding="utf-8")
+              start_idx = original.find(START_MARKER)
+              end_idx = original.find(END_MARKER)
+
+              if start_idx != -1 and end_idx != -1 and start_idx < end_idx:
+                  updated = (
+                      original[:start_idx]
+                      + block
+                      + original[end_idx + len(END_MARKER) :]
+                  )
+              else:
+                  updated = f"{original.rstrip()}\n\n## Repository Status\n\n{block}\n"
+
+              if updated != original:
+                  README_PATH.write_text(updated, encoding="utf-8")
+
+
+          main()
+
+      - name: Commit and push updated README
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --staged --quiet; then
+            echo "README.md is already up to date."
+          else
+            git commit -m "docs: update README repository status [skip ci]"
+            git push origin "HEAD:${BRANCH_NAME}"
+          fi
