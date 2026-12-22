@@ -120,10 +120,23 @@ async function main() {
     }
 
     // 3. Live vs Deep score parity (when live completed within 1350ms budget)
+    const liveGroup = liveRes.negotiatedGroup || (liveRes.probeInconclusive ? 'N/A' : 'Unknown');
+    const deepGroup = deepRes.negotiatedGroup || (deepRes.probeInconclusive ? 'N/A' : 'Unknown');
+    const liveFallback = liveRes.middleboxIntolerance
+      ? `fallback:${liveRes.middleboxFailureReason || 'unknown'}`
+      : liveRes.wireFallbackUsed
+        ? 'wire_fallback'
+        : 'none';
+    const deepFallback = deepRes.middleboxIntolerance
+      ? `fallback:${deepRes.middleboxFailureReason || 'unknown'}`
+      : deepRes.wireFallbackUsed
+        ? 'wire_fallback'
+        : 'none';
+
     if (!liveRes.probeInconclusive && !deepRes.probeInconclusive) {
       if (liveRes.pqcScore !== deepRes.pqcScore || liveRes.grade !== deepRes.grade) {
         hostFailures.push(
-          `live/deep score drift (live=${liveRes.pqcScore} ${liveRes.grade}, deep=${deepRes.pqcScore} ${deepRes.grade})`
+          `live/deep score drift (live=${liveRes.pqcScore} ${liveRes.grade} [${liveGroup}, ${liveFallback}, ${liveRes.negotiatedProtocol || 'Unknown'}], deep=${deepRes.pqcScore} ${deepRes.grade} [${deepGroup}, ${deepFallback}, ${deepRes.negotiatedProtocol || 'Unknown'}])`
         );
       }
     }
@@ -139,6 +152,9 @@ async function main() {
       liveProto: liveRes.probeInconclusive ? 'TIMEOUT' : (liveRes.negotiatedProtocol || 'Unknown'),
       liveScore: liveRes.probeInconclusive ? 'N/A' : `${liveRes.pqcScore} (${liveRes.grade})`,
       deepScore: deepRes.probeInconclusive ? 'N/A' : `${deepRes.pqcScore} (${deepRes.grade})`,
+      liveGroup,
+      deepGroup,
+      deepFallback,
       edge: deepRes.terminationProvider ? `${deepRes.terminationLayer}:${deepRes.terminationProvider}` : deepRes.terminationLayer,
       pass: hostFailures.length === 0 ? 'PASS' : 'FAIL',
     });

@@ -287,6 +287,7 @@ export function normalizePqcEntry(
     category: item.category,
     probeStatus: unreachable ? 'unreachable' : 'ok',
     probeVersion: CURRENT_PROBE_VERSION,
+    observedAt: unreachable ? null : nowIso,
     negotiatedProtocol: unreachable ? null : (res?.negotiatedProtocol || (res?.tls13Supported ? 'TLSv1.3' : res?.tls12FallbackAllowed ? 'TLSv1.2' : null)),
     status: unreachable ? 'probe_inconclusive' : (res?.status || 'legacy_critical'),
     statusLabel: unreachable ? 'Unreachable / Timed Out' : (res?.statusLabel || 'Probe Unavailable'),
@@ -661,8 +662,10 @@ async function main() {
     entries,
   };
 
+  let finalPayload = payload;
+
   await fs.mkdir(path.dirname(opts.out), { recursive: true });
-  await fs.writeFile(opts.out, JSON.stringify(payload, null, 2) + '\n', 'utf-8');
+  await fs.writeFile(opts.out, JSON.stringify(finalPayload, null, 2) + '\n', 'utf-8');
   await fs.rm(checkpointPath, { force: true }).catch(() => {});
 
   const cpuUsed = process.cpuUsage(cpuStart);
