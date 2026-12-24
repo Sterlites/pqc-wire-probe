@@ -60,7 +60,7 @@ export interface PqcReadinessResult {
     probeMode?: PqcProbeMode;
     status: PqcStatus;
     statusLabel: string;
-    pqcScore: number;
+    pqcScore: number | null;
     grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' | 'N/A';
     hndlRisk: HndlRiskLevel;
     complianceTier?: PqcComplianceTier;
@@ -250,4 +250,5 @@ export declare function probePqcReadiness(host: string, options?: {
     timeoutMs?: number;
     mode?: PqcProbeMode;
     attributionHints?: PqcAttributionHints | null;
+    port?: number;
 }): Promise<PqcReadinessResult>;

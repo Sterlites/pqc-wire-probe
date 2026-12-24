@@ -334,7 +334,7 @@ export function parseServerHelloGroup(buf) {
             : null;
     return { tls13Supported, negotiatedProtocol, selectedGroup, selectedCipherSuite, isHrr, reachable: true };
 }
-function probeWireGroupSingle(host, timeoutMs, groups, keyShareMode) {
+function probeWireGroupSingle(host, timeoutMs, groups, keyShareMode, port = 443) {
     return new Promise((resolve) => {
         const startedAt = Date.now();
         let settled = false;
@@ -360,7 +360,7 @@ function probeWireGroupSingle(host, timeoutMs, groups, keyShareMode) {
             errorReason: 'wire_probe_timeout',
         }), timeoutMs);
         try {
-            sock = net.connect({ host, port: 443, lookup: pqcIpv4FirstLookup }, () => {
+            sock = net.connect({ host, port, lookup: pqcIpv4FirstLookup }, () => {
                 try {
                     sock?.write(buildTls13PqcClientHello(host, groups, keyShareMode));
                 }
@@ -485,11 +485,11 @@ export function computeLiveSubProbeBudgets(timeoutMs) {
 export function isProbeResultInconclusive(wireReachable, certReachable, tls12Allowed) {
     return !wireReachable && !certReachable && tls12Allowed !== true;
 }
-async function probeWirePqcWithMiddleboxCheck(host, timeoutMs, mode) {
+async function probeWirePqcWithMiddleboxCheck(host, timeoutMs, mode, port = 443) {
     const startedAt = Date.now();
     const liveBudgets = computeLiveSubProbeBudgets(timeoutMs);
     const primaryBudget = mode === 'live' ? liveBudgets.wireAttempt1Ms : Math.max(timeoutMs, 4500);
-    const pqcAttempt = await probeWireGroupSingle(host, primaryBudget, OFFERED_PQC_GROUPS, 'pqc_and_x25519');
+    const pqcAttempt = await probeWireGroupSingle(host, primaryBudget, OFFERED_PQC_GROUPS, 'pqc_and_x25519', port);
     const pqcFailed = shouldRetryClassicalAfterPqcFailure(pqcAttempt);
     if (pqcFailed) {
         const elapsed = Date.now() - startedAt;
@@ -497,12 +497,12 @@ async function probeWirePqcWithMiddleboxCheck(host, timeoutMs, mode) {
             ? Math.max(3500, Math.min(timeoutMs, 4500))
             : Math.min(Math.max(0, timeoutMs - elapsed - liveBudgets.wireRetryMarginMs), liveBudgets.wireRetryCapMs);
         if (retryBudget >= 200) {
-            const classicalFallback = await probeWireGroupSingle(host, retryBudget, OFFERED_CLASSICAL_GROUPS, 'classical_only');
+            const classicalFallback = await probeWireGroupSingle(host, retryBudget, OFFERED_CLASSICAL_GROUPS, 'classical_only', port);
             return evaluateMiddleboxIntolerance(pqcAttempt, classicalFallback);
         }
     }
     if (mode === 'deep' && pqcAttempt.reachable && pqcAttempt.tls13Supported) {
-        const classicalBench = await probeWireGroupSingle(host, Math.max(3000, Math.min(timeoutMs, 4500)), OFFERED_CLASSICAL_GROUPS, 'classical_only');
+        const classicalBench = await probeWireGroupSingle(host, Math.max(3000, Math.min(timeoutMs, 4500)), OFFERED_CLASSICAL_GROUPS, 'classical_only', port);
         return {
             wireProbe: pqcAttempt,
             middleboxIntolerance: false,
@@ -538,7 +538,7 @@ function extractCertSignatureAlgorithm(cert, keyAlgorithm) {
         return 'RSA-SHA256 (Classical WebPKI)';
     return `${keyAlgorithm} (Classical WebPKI)`;
 }
-function probeCertCryptoDetails(host, timeoutMs) {
+function probeCertCryptoDetails(host, timeoutMs, port = 443) {
     const makeEmpty = (errorReason) => ({
         valid: null,
         protocol: null,
@@ -572,7 +572,7 @@ function probeCertCryptoDetails(host, timeoutMs) {
         try {
             socket = tls.connect({
                 host,
-                port: 443,
+                port,
                 servername: host,
                 lookup: pqcIpv4FirstLookup,
                 rejectUnauthorized: false,
@@ -644,7 +644,7 @@ export function classifyTls12CipherPfs(allowed, cipher) {
     }
     return 'rsa_no_pfs';
 }
-function probeTls12Fallback(host, timeoutMs) {
+function probeTls12Fallback(host, timeoutMs, port = 443) {
     return new Promise((resolve) => {
         let settled = false;
         let socket = null;
@@ -665,7 +665,7 @@ function probeTls12Fallback(host, timeoutMs) {
         try {
             socket = tls.connect({
                 host,
-                port: 443,
+                port,
                 servername: host,
                 lookup: pqcIpv4FirstLookup,
                 minVersion: 'TLSv1.2',
@@ -689,7 +689,7 @@ function probeTls12Fallback(host, timeoutMs) {
         }
     });
 }
-function probeLegacyTlsVersion(host, version, timeoutMs) {
+function probeLegacyTlsVersion(host, version, timeoutMs, port = 443) {
     return new Promise((resolve) => {
         let settled = false;
         let socket = null;
@@ -710,7 +710,7 @@ function probeLegacyTlsVersion(host, version, timeoutMs) {
         try {
             socket = tls.connect({
                 host,
-                port: 443,
+                port,
                 servername: host,
                 lookup: pqcIpv4FirstLookup,
                 minVersion: version,
@@ -1116,18 +1116,26 @@ export function buildPqcRemediationPatches() {
 }
 export async function probePqcReadiness(host, options) {
     const startedAt = Date.now();
-    const cleanHost = host.replace(/^https?:\/\//i, '').split('/')[0].split(':')[0].trim().toLowerCase();
+    const rawHostPort = host.replace(/^https?:\/\//i, '').split('/')[0].trim();
+    const hostPortParts = rawHostPort.split(':');
+    const cleanHost = (hostPortParts[0] || '').trim().toLowerCase();
+    const parsedInlinePort = hostPortParts.length === 2 ? Number(hostPortParts[1]) : NaN;
+    const port = typeof options?.port === 'number' && Number.isInteger(options.port) && options.port > 0 && options.port <= 65535
+        ? options.port
+        : Number.isInteger(parsedInlinePort) && parsedInlinePort > 0 && parsedInlinePort <= 65535
+            ? parsedInlinePort
+            : 443;
     const mode = options?.mode ?? 'live';
     const timeoutMs = options?.timeoutMs ?? (mode === 'live' ? 1350 : 4500);
     const liveBudgets = computeLiveSubProbeBudgets(timeoutMs);
     const certTimeout = mode === 'live' ? liveBudgets.certTimeoutMs : timeoutMs;
     const tls12Timeout = mode === 'live' ? liveBudgets.tls12TimeoutMs : Math.min(timeoutMs, 4000);
     const [wireResult, initialCertDetails, tls12Res, tls10Supported, tls11Supported] = await Promise.all([
-        probeWirePqcWithMiddleboxCheck(cleanHost, timeoutMs, mode),
-        probeCertCryptoDetails(cleanHost, certTimeout),
-        probeTls12Fallback(cleanHost, tls12Timeout),
-        mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1', Math.min(timeoutMs, 2000)) : Promise.resolve(null),
-        mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1.1', Math.min(timeoutMs, 2000)) : Promise.resolve(null),
+        probeWirePqcWithMiddleboxCheck(cleanHost, timeoutMs, mode, port),
+        probeCertCryptoDetails(cleanHost, certTimeout, port),
+        probeTls12Fallback(cleanHost, tls12Timeout, port),
+        mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1', Math.min(timeoutMs, 2000), port) : Promise.resolve(null),
+        mode === 'deep' ? probeLegacyTlsVersion(cleanHost, 'TLSv1.1', Math.min(timeoutMs, 2000), port) : Promise.resolve(null),
     ]);
     const { wireProbe, middleboxIntolerance, pqcHandshakeMs, classicalHandshakeMs } = wireResult;
     let middleboxFailureReason = wireResult.middleboxFailureReason;
@@ -1140,7 +1148,7 @@ export async function probePqcReadiness(host, options) {
             ? Math.max(0, timeoutMs - (Date.now() - startedAt) - liveBudgets.lastResortMarginMs)
             : 3500;
         if (remainingBudget >= 250) {
-            const retryCert = await probeCertCryptoDetails(cleanHost, Math.min(remainingBudget, 3500));
+            const retryCert = await probeCertCryptoDetails(cleanHost, Math.min(remainingBudget, 3500), port);
             if (retryCert.reachable) {
                 certDetails = retryCert;
             }
@@ -1187,7 +1195,7 @@ export async function probePqcReadiness(host, options) {
         ? wireProbe.errorReason || certDetails.errorReason || 'probe_unreachable'
         : null;
     const { pqcScore, scoreBreakdown } = probeInconclusive
-        ? { pqcScore: 0, scoreBreakdown: [] }
+        ? { pqcScore: null, scoreBreakdown: [] }
         : computePqcScoreBreakdown({
             certValid: certDetails.valid === true,
             tls13Supported,
@@ -1201,7 +1209,7 @@ export async function probePqcReadiness(host, options) {
             tls10Supported,
             tls11Supported,
         });
-    const grade = probeInconclusive
+    const grade = probeInconclusive || pqcScore === null
         ? 'N/A'
         : pqcScore >= 95
             ? 'A+'
@@ -1217,25 +1225,32 @@ export async function probePqcReadiness(host, options) {
     let status;
     let statusLabel;
     let hndlRisk;
+    const certWarningSuffix = certDetails.valid === false ? ' · Cert Warning' : '';
     if (probeInconclusive) {
         status = 'probe_inconclusive';
         statusLabel = 'Probe Inconclusive — Retry Recommended';
         hndlRisk = 'UNKNOWN';
     }
-    else if (certDetails.valid !== true || !tls13Supported) {
+    else if (!tls13Supported) {
         status = 'legacy_critical';
         statusLabel = 'Legacy Transport — Urgent Upgrade';
         hndlRisk = 'CRITICAL';
     }
     else if (pqcKeyExchangeSupported && !isDraftHybrid) {
+        // Never misclassify an observed FIPS 203 hybrid key exchange as legacy_critical due to X.509 cert warnings
         status = 'quantum_safe_transport';
-        statusLabel = 'Quantum-Safe Transport (FIPS 203)';
+        statusLabel = `Quantum-Safe Transport (FIPS 203${certWarningSuffix})`;
         hndlRisk = tls12Res.allowed ? 'MODERATE' : 'LOW';
     }
     else if (pqcKeyExchangeSupported && isDraftHybrid) {
         status = 'hybrid_transition';
-        statusLabel = 'Stale Kyber Draft — Upgrade to FIPS 203';
+        statusLabel = `Stale Kyber Draft — Upgrade to FIPS 203${certWarningSuffix}`;
         hndlRisk = 'MODERATE';
+    }
+    else if (certDetails.valid !== true) {
+        status = 'legacy_critical';
+        statusLabel = 'Classical TLS — Certificate Validation Failure';
+        hndlRisk = 'CRITICAL';
     }
     else {
         status = 'classical_only';
