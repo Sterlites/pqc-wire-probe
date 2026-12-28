@@ -272,6 +272,24 @@ export function isProbeUnreachable(res) {
   return !hasAnyProtocol && !hasAnyCert;
 }
 
+// A failed probe records elapsed time for each attempt without a handshake delta.
+// Older observations store both kinds of duration under the handshake keys.
+export function publicProbeTimings(raw, status) {
+  if (status === 'awaiting_result') return {};
+  if (status === 'inconclusive') {
+    const duration = ms => Number.isFinite(ms) && ms >= 0 ? ms : undefined;
+    return {
+      pqcAttemptDurationMs: duration(raw?.pqcAttemptDurationMs ?? raw?.pqcHandshakeMs),
+      classicalAttemptDurationMs: duration(raw?.classicalAttemptDurationMs ?? raw?.classicalHandshakeMs),
+    };
+  }
+  return {
+    pqcHandshakeMs: Number.isFinite(raw?.pqcHandshakeMs) ? raw.pqcHandshakeMs : null,
+    classicalHandshakeMs: Number.isFinite(raw?.classicalHandshakeMs) ? raw.classicalHandshakeMs : null,
+    handshakeLatencyDeltaMs: Number.isFinite(raw?.handshakeLatencyDeltaMs) ? raw.handshakeLatencyDeltaMs : null,
+  };
+}
+
 export function normalizePqcEntry(
   item,
   res,
@@ -312,9 +330,7 @@ export function normalizePqcEntry(
     middleboxIntolerance: unreachable ? false : Boolean(res?.middleboxIntolerance),
     middleboxFailureReason: unreachable ? null : (res?.middleboxFailureReason || null),
     ...(res?.wireFallbackUsed ? { wireFallbackUsed: true } : {}),
-    pqcHandshakeMs: typeof res?.pqcHandshakeMs === 'number' ? res.pqcHandshakeMs : null,
-    classicalHandshakeMs: typeof res?.classicalHandshakeMs === 'number' ? res.classicalHandshakeMs : null,
-    handshakeLatencyDeltaMs: typeof res?.handshakeLatencyDeltaMs === 'number' ? res.handshakeLatencyDeltaMs : null,
+    ...publicProbeTimings(res, unreachable ? 'inconclusive' : 'measured'),
     terminationLayer: unreachable ? 'unknown' : (res?.terminationLayer || 'unknown'),
     terminationProvider: unreachable ? null : (res?.terminationProvider || null),
     keyAlgorithm: unreachable ? null : (res?.certificate?.keyAlgorithm || null),
