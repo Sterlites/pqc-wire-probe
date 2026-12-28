@@ -78,7 +78,7 @@ function formatReport(res) {
   lines.push(`PQC Wire Probe — ${res.host}`);
   lines.push('='.repeat(Math.max(40, 17 + res.host.length)));
   lines.push(`  Status:           ${res.statusLabel} [${res.status}]`);
-  lines.push(`  Score / Grade:    ${res.probeInconclusive ? 'N/A' : `${res.pqcScore}/100 (${res.grade})`} | HNDL Risk: ${res.hndlRisk}`);
+  lines.push(`  Score / Grade:    ${res.probeInconclusive || res.pqcScore == null ? 'N/A' : `${res.pqcScore}/100 (${res.grade})`} | HNDL Risk: ${res.hndlRisk}`);
   lines.push(`  Compliance Tier:  ${tierMap[res.complianceTier || 'unknown'] || res.complianceTier}`);
   lines.push(`  Mode / Duration:  ${res.probeMode || 'live'} (${res.probeDurationMs} ms)`);
   lines.push('');

@@ -298,6 +298,7 @@ export function normalizePqcEntry(
   probedHost = null
 ) {
   const unreachable = isProbeUnreachable(res);
+  const hasScore = !unreachable && Number.isFinite(res?.pqcScore);
   const base = {
     domain: item.domain,
     ...(probedHost && probedHost !== item.domain ? { probedHost } : {}),
@@ -312,8 +313,9 @@ export function normalizePqcEntry(
     complianceTier: unreachable
       ? 'unknown'
       : (res?.complianceTier || (res?.status === 'quantum_safe_transport' ? 'fips_203' : 'unknown')),
-    pqcScore: unreachable ? null : (typeof res?.pqcScore === 'number' ? res.pqcScore : 0),
-    grade: unreachable ? 'N/A' : (res?.grade || 'F'),
+    pqcScore: hasScore ? res.pqcScore : null,
+    grade: hasScore ? (res?.grade || 'F') : 'N/A',
+    ...(!unreachable && res?.scoreUnavailableReason ? { scoreUnavailableReason: res.scoreUnavailableReason } : {}),
     hndlRisk: unreachable ? 'UNKNOWN' : (res?.hndlRisk || 'CRITICAL'),
     negotiatedGroup: unreachable ? 'Unknown' : (res?.negotiatedGroup || 'Unknown'),
     negotiatedGroupCode: unreachable ? null : (res?.negotiatedGroupCode || null),
@@ -408,7 +410,7 @@ async function probeViaApi(apiUrl, item, prevEntry, nowIso) {
     }
     const json = await resp.json();
     const pqc = json?.analysis_results?.pqc_readiness;
-    if (!pqc || typeof pqc.pqcScore !== 'number') {
+    if (!pqc || (typeof pqc.pqcScore !== 'number' && pqc.scoreUnavailableReason !== 'certificate_unavailable')) {
       throw new Error('Missing pqc_readiness in API response');
     }
     return normalizePqcEntry(item, pqc, prevEntry, nowIso);

@@ -538,6 +538,9 @@ function extractCertSignatureAlgorithm(cert, keyAlgorithm) {
         return 'RSA-SHA256 (Classical WebPKI)';
     return `${keyAlgorithm} (Classical WebPKI)`;
 }
+const TRANSIENT_CERT_ERRORS = new Set([
+    'cert_probe_timeout', 'tls_socket_timeout', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'EAI_AGAIN',
+]);
 function probeCertCryptoDetails(host, timeoutMs, port = 443) {
     const makeEmpty = (errorReason) => ({
         valid: null,
@@ -1140,14 +1143,15 @@ export async function probePqcReadiness(host, options) {
     const { wireProbe, middleboxIntolerance, pqcHandshakeMs, classicalHandshakeMs } = wireResult;
     let middleboxFailureReason = wireResult.middleboxFailureReason;
     let certDetails = initialCertDetails;
-    // Bulletproof native tls.connect last-resort fallback: if raw wire probing failed AND the parallel
-    // native TLS check did not complete, run one bounded native tls.connect strictly inside timeoutMs.
+    // The wire handshake can succeed before the independent certificate check times out.
+    // Retry a transient collection failure once, never a completed invalid certificate.
     const rawWireParsed = Boolean(wireProbe.reachable && (wireProbe.tls13Supported || wireProbe.negotiatedProtocol === 'TLSv1.2'));
-    if (!rawWireParsed && !certDetails.reachable) {
-        const remainingBudget = mode === 'live'
-            ? Math.max(0, timeoutMs - (Date.now() - startedAt) - liveBudgets.lastResortMarginMs)
-            : 3500;
-        if (remainingBudget >= 250) {
+    if (!certDetails.reachable && (!rawWireParsed || TRANSIENT_CERT_ERRORS.has(certDetails.errorReason ?? ''))) {
+        // Preserve the existing deep native fallback when neither handshake completed.
+        const remainingBudget = mode === 'deep' && !rawWireParsed
+            ? 3500
+            : timeoutMs - (Date.now() - startedAt) - liveBudgets.lastResortMarginMs;
+        if (remainingBudget >= (rawWireParsed ? 100 : 250)) {
             const retryCert = await probeCertCryptoDetails(cleanHost, Math.min(remainingBudget, 3500), port);
             if (retryCert.reachable) {
                 certDetails = retryCert;
@@ -1194,7 +1198,9 @@ export async function probePqcReadiness(host, options) {
     const probeError = probeInconclusive
         ? wireProbe.errorReason || certDetails.errorReason || 'probe_unreachable'
         : null;
-    const { pqcScore, scoreBreakdown } = probeInconclusive
+    // An unobserved certificate is neither invalid nor evidence of a lower score.
+    const certificateUnavailable = !probeInconclusive && certDetails.valid === null;
+    const { pqcScore, scoreBreakdown } = probeInconclusive || certificateUnavailable
         ? { pqcScore: null, scoreBreakdown: [] }
         : computePqcScoreBreakdown({
             certValid: certDetails.valid === true,
@@ -1225,7 +1231,7 @@ export async function probePqcReadiness(host, options) {
     let status;
     let statusLabel;
     let hndlRisk;
-    const certWarningSuffix = certDetails.valid === false ? ' · Cert Warning' : '';
+    const certWarningSuffix = certificateUnavailable ? ' · Certificate unverified' : certDetails.valid === false ? ' · Cert Warning' : '';
     if (probeInconclusive) {
         status = 'probe_inconclusive';
         statusLabel = 'Probe Inconclusive — Retry Recommended';
@@ -1247,7 +1253,7 @@ export async function probePqcReadiness(host, options) {
         statusLabel = `Stale Kyber Draft — Upgrade to FIPS 203${certWarningSuffix}`;
         hndlRisk = 'MODERATE';
     }
-    else if (certDetails.valid !== true) {
+    else if (certDetails.valid === false) {
         status = 'legacy_critical';
         statusLabel = 'Classical TLS — Certificate Validation Failure';
         hndlRisk = 'CRITICAL';
@@ -1309,6 +1315,10 @@ export async function probePqcReadiness(host, options) {
                         regulatoryAlignment: 'Non-compliant with baseline federal and enterprise cryptographic standards (EO 14412 / NIST IR 8547).',
                         recommendedAction: 'Install a valid CA-signed certificate, enforce TLS 1.3, and enable X25519MLKEM768 hybrid key exchange.',
                     };
+    if (certificateUnavailable) {
+        executiveVerdict.regulatoryAlignment = 'Certificate authentication could not be verified. The PQC score is unavailable.';
+        executiveVerdict.recommendedAction = 'Retry the probe to complete the certificate check.';
+    }
     const attribution = classifyTerminationAttribution({
         ...options?.attributionHints,
         issuer: options?.attributionHints?.issuer ?? certDetails.issuer,
@@ -1345,6 +1355,7 @@ export async function probePqcReadiness(host, options) {
         hndlRisk,
         complianceTier,
         ...(probeInconclusive ? { probeInconclusive: true, probeError } : {}),
+        ...(certificateUnavailable ? { scoreUnavailableReason: 'certificate_unavailable' } : {}),
         negotiatedProtocol,
         tls13Supported,
         tls12FallbackAllowed: tls12Res.allowed,
@@ -1369,7 +1380,7 @@ export async function probePqcReadiness(host, options) {
         scoreBreakdown,
         certificate: {
             valid: probeInconclusive ? null : certDetails.valid,
-            protocol: certDetails.protocol || (tls13Supported ? 'TLSv1.3' : null),
+            protocol: certificateUnavailable ? null : certDetails.protocol || (tls13Supported ? 'TLSv1.3' : null),
             cipher: certDetails.cipher,
             issuer: certDetails.issuer,
             keyAlgorithm: certDetails.keyAlgorithm,

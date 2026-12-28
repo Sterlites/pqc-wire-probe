@@ -60148,23 +60148,253 @@
     "latest": "2026-12-28T15:01:32.315Z"
   },
   "comparison": {
-    "comparable": false,
-    "baselineEditionId": null,
-    "baselineDate": null,
+    "comparable": true,
+    "baselineEditionId": "pqc-2026-12-22-86498959",
+    "baselineDate": "2026-12-22T14:29:19.131Z",
     "currentEditionId": "pqc-2026-12-28-0f25a5e5",
     "currentDate": "2026-12-28T15:01:32.315Z",
-    "spanDays": null,
+    "spanDays": 6,
     "newlyListedDomains": [],
     "firstResultDomains": [],
     "firstResultLabel": "Newly observed since 2026-12-22",
-    "changedResultDomains": [],
-    "changedResults": [],
+    "changedResultDomains": [
+      "reuters.com",
+      "roboform.com",
+      "stripe.com",
+      "tokopedia.com"
+    ],
+    "changedResults": [
+      {
+        "domain": "reuters.com",
+        "previousStatus": "legacy_critical",
+        "currentStatus": "classical_only",
+        "previousGroup": "ECDHE (TLS 1.2)",
+        "currentGroup": "x25519",
+        "observedAt": "2026-12-28T15:01:32.315Z"
+      },
+      {
+        "domain": "roboform.com",
+        "previousStatus": "classical_only",
+        "currentStatus": "quantum_safe_transport",
+        "previousGroup": "secp256r1",
+        "currentGroup": "X25519MLKEM768",
+        "observedAt": "2026-12-28T15:01:32.315Z"
+      },
+      {
+        "domain": "stripe.com",
+        "previousStatus": "classical_only",
+        "currentStatus": "quantum_safe_transport",
+        "previousGroup": "x25519",
+        "currentGroup": "X25519MLKEM768",
+        "observedAt": "2026-12-28T15:01:32.315Z"
+      },
+      {
+        "domain": "tokopedia.com",
+        "previousStatus": "legacy_critical",
+        "currentStatus": "classical_only",
+        "previousGroup": "ECDHE (TLS 1.2)",
+        "currentGroup": "x25519",
+        "observedAt": "2026-12-28T15:01:32.315Z"
+      }
+    ],
     "withdrawnCount": 0,
     "correctedCount": 0,
-    "reinstatedDomains": [],
-    "reason": "Baseline edition is not publicly release-cleared."
+    "reinstatedDomains": []
   },
-  "sectorTrends": [],
+  "sectorTrends": [
+    {
+      "category": "Aviation & Logistics",
+      "prevMeasured": 63,
+      "prevHybrid": 46,
+      "prevHybridPct": 73,
+      "currMeasured": 63,
+      "currHybrid": 46,
+      "currHybridPct": 73,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Banking & Finance",
+      "prevMeasured": 70,
+      "prevHybrid": 54,
+      "prevHybridPct": 77.1,
+      "currMeasured": 70,
+      "currHybrid": 54,
+      "currHybridPct": 77.1,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Cloud & Edge",
+      "prevMeasured": 65,
+      "prevHybrid": 51,
+      "prevHybridPct": 78.5,
+      "currMeasured": 65,
+      "currHybrid": 51,
+      "currHybridPct": 78.5,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Cybersecurity & Identity",
+      "prevMeasured": 47,
+      "prevHybrid": 36,
+      "prevHybridPct": 76.6,
+      "currMeasured": 47,
+      "currHybrid": 37,
+      "currHybridPct": 78.7,
+      "deltaHybridCount": 1,
+      "deltaHybridPctPts": 2.1,
+      "comparable": true
+    },
+    {
+      "category": "Defense & Energy",
+      "prevMeasured": 40,
+      "prevHybrid": 30,
+      "prevHybridPct": 75,
+      "currMeasured": 40,
+      "currHybrid": 30,
+      "currHybridPct": 75,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Fintech & SaaS",
+      "prevMeasured": 80,
+      "prevHybrid": 74,
+      "prevHybridPct": 92.5,
+      "currMeasured": 80,
+      "currHybrid": 75,
+      "currHybridPct": 93.8,
+      "deltaHybridCount": 1,
+      "deltaHybridPctPts": 1.3,
+      "comparable": true
+    },
+    {
+      "category": "Frontier AI & DevTools",
+      "prevMeasured": 90,
+      "prevHybrid": 82,
+      "prevHybridPct": 91.1,
+      "currMeasured": 90,
+      "currHybrid": 82,
+      "currHybridPct": 91.1,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Global Platforms",
+      "prevMeasured": 89,
+      "prevHybrid": 60,
+      "prevHybridPct": 67.4,
+      "currMeasured": 89,
+      "currHybrid": 60,
+      "currHybridPct": 67.4,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Healthcare",
+      "prevMeasured": 44,
+      "prevHybrid": 31,
+      "prevHybridPct": 70.5,
+      "currMeasured": 43,
+      "currHybrid": 31,
+      "currHybridPct": 72.1,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": null,
+      "comparable": false
+    },
+    {
+      "category": "Higher Education",
+      "prevMeasured": 110,
+      "prevHybrid": 53,
+      "prevHybridPct": 48.2,
+      "currMeasured": 109,
+      "currHybrid": 53,
+      "currHybridPct": 48.6,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": null,
+      "comparable": false
+    },
+    {
+      "category": "Media & Entertainment",
+      "prevMeasured": 140,
+      "prevHybrid": 92,
+      "prevHybridPct": 65.7,
+      "currMeasured": 140,
+      "currHybrid": 92,
+      "currHybridPct": 65.7,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Retail & E-Commerce",
+      "prevMeasured": 110,
+      "prevHybrid": 77,
+      "prevHybridPct": 70,
+      "currMeasured": 110,
+      "currHybrid": 77,
+      "currHybridPct": 70,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Semiconductors & Hardware",
+      "prevMeasured": 80,
+      "prevHybrid": 44,
+      "prevHybridPct": 55,
+      "currMeasured": 80,
+      "currHybrid": 44,
+      "currHybridPct": 55,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Tech Ecosystems",
+      "prevMeasured": 85,
+      "prevHybrid": 68,
+      "prevHybridPct": 80,
+      "currMeasured": 85,
+      "currHybrid": 68,
+      "currHybridPct": 80,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "Telecom & ISPs",
+      "prevMeasured": 75,
+      "prevHybrid": 33,
+      "prevHybridPct": 44,
+      "currMeasured": 75,
+      "currHybrid": 33,
+      "currHybridPct": 44,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    },
+    {
+      "category": "U.S. Government (.gov)",
+      "prevMeasured": 11,
+      "prevHybrid": 7,
+      "prevHybridPct": 63.6,
+      "currMeasured": 11,
+      "currHybrid": 7,
+      "currHybridPct": 63.6,
+      "deltaHybridCount": 0,
+      "deltaHybridPctPts": 0,
+      "comparable": true
+    }
+  ],
   "cohortHistory": [
     {
       "editionId": "pqc-2026-12-08-7c05c2cb",
@@ -60217,6 +60447,19 @@
       "inconclusiveCount": 0,
       "hybridSharePct": 69,
       "publicCommitSha": "26be43eeffe89932ad862535ba51c9858ec8fe5c"
+    },
+    {
+      "editionId": "pqc-2026-12-22-86498959",
+      "generatedAt": "2026-12-22T14:29:19.131Z",
+      "probeVersion": "2.5.0-rfc8446-fips203",
+      "listedCount": 1200,
+      "withResultsCount": 1199,
+      "hybridRecordedCount": 838,
+      "otherExchangeCount": 361,
+      "awaitingCount": 0,
+      "inconclusiveCount": 1,
+      "hybridSharePct": 69.9,
+      "publicCommitSha": "db53a85c713d5a4a4a04c7b3e51d9cb5043566b3"
     },
     {
       "editionId": "pqc-2026-12-28-0f25a5e5",

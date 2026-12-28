@@ -12,6 +12,8 @@
  */
 
 import tls from 'node:tls';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { probePqcReadiness, enrichPqcAttribution } from '../dist/index.js';
 import { fetchHeadAttributionHeaders } from './batch-audit.mjs';
 
@@ -59,6 +61,41 @@ function nativeTlsGroundTruth(host, timeoutMs = 4500) {
   });
 }
 
+const budgets = { live: 1350, deep: 4500 };
+
+function describeScore(result) {
+  const cert = result.certificate;
+  const validity = cert?.valid === true ? 'valid' : cert?.valid === false ? 'invalid' : 'unverified';
+  const fallback = result.middleboxIntolerance ? 'middlebox' : result.wireFallbackUsed ? 'native' : 'none';
+  return `${result.pqcScore ?? 'N/A'} ${result.grade} [${result.negotiatedGroup}, ${fallback}, ${result.negotiatedProtocol}, cert=${validity}, key=${cert?.keyAlgorithm ?? 'unknown'}, TLS1.2=${result.tls12PfsPosture}]`;
+}
+
+export async function verifyScoreParity(host, live, deep, probe = probePqcReadiness) {
+  const failures = [];
+  // Recheck only an incomplete observation, in isolation with its original budget.
+  // Never retry a completed score mismatch or accept a different transport as a recovery.
+  async function complete(result, mode) {
+    if (result.scoreUnavailableReason !== 'certificate_unavailable') return result;
+    console.warn(`[verify-pqc-live-parity] ${host}: ${mode} certificate unavailable, retrying once.`);
+    const retry = await probe(host, { mode, timeoutMs: budgets[mode] });
+    if (retry.probeInconclusive || !Number.isFinite(retry.pqcScore) ||
+        retry.negotiatedProtocol !== result.negotiatedProtocol || retry.negotiatedGroup !== result.negotiatedGroup) {
+      failures.push(`${mode} certificate retry failed or transport changed (${describeScore(result)} -> ${describeScore(retry)})`);
+    }
+    return retry;
+  }
+
+  const liveRes = await complete(live, 'live');
+  const deepRes = await complete(deep, 'deep');
+  if (!liveRes.probeInconclusive && !deepRes.probeInconclusive) {
+    if (!Number.isFinite(liveRes.pqcScore) || !Number.isFinite(deepRes.pqcScore) ||
+        liveRes.pqcScore !== deepRes.pqcScore || liveRes.grade !== deepRes.grade) {
+      failures.push(`live/deep score drift (live=${describeScore(liveRes)}, deep=${describeScore(deepRes)})`);
+    }
+  }
+  return { liveRes, deepRes, failures };
+}
+
 async function main() {
   // 0. Detect sandbox TLS-intercepting proxy and exit 0 cleanly with a clear warning
   const proxyProbe = await nativeTlsGroundTruth('cloudflare.com', 3500);
@@ -97,15 +134,15 @@ async function main() {
 
     const [nativeTruth, liveResRaw, deepResRaw, headHeaders] = await Promise.all([
       nativeTlsGroundTruth(host, 5000),
-      probePqcReadiness(host, { mode: 'live', timeoutMs: 1350 }),
-      probePqcReadiness(host, { mode: 'deep', timeoutMs: 4500 }),
+      probePqcReadiness(host, { mode: 'live', timeoutMs: budgets.live }),
+      probePqcReadiness(host, { mode: 'deep', timeoutMs: budgets.deep }),
       fetchHeadAttributionHeaders(host, 2500),
     ]);
 
-    const liveRes = enrichPqcAttribution(liveResRaw, { headers: headHeaders }) || liveResRaw;
-    const deepRes = enrichPqcAttribution(deepResRaw, { headers: headHeaders }) || deepResRaw;
-
-    const hostFailures = [];
+    const pair = await verifyScoreParity(host, liveResRaw, deepResRaw);
+    const liveRes = enrichPqcAttribution(pair.liveRes, { headers: headHeaders }) || pair.liveRes;
+    const deepRes = enrichPqcAttribution(pair.deepRes, { headers: headHeaders }) || pair.deepRes;
+    const hostFailures = pair.failures;
 
     // 1. Zero false unreachables: any host reachable via native tls.connect must NOT be inconclusive in deep mode
     if (nativeTruth.reachable && deepRes.probeInconclusive) {
@@ -119,7 +156,7 @@ async function main() {
       }
     }
 
-    // 3. Live vs Deep score parity (when live completed within 1350ms budget)
+    // 3. Report transport diagnostics alongside the independently checked scores.
     const liveGroup = liveRes.negotiatedGroup || (liveRes.probeInconclusive ? 'N/A' : 'Unknown');
     const deepGroup = deepRes.negotiatedGroup || (deepRes.probeInconclusive ? 'N/A' : 'Unknown');
     const liveFallback = liveRes.middleboxIntolerance
@@ -133,14 +170,6 @@ async function main() {
         ? 'wire_fallback'
         : 'none';
 
-    if (!liveRes.probeInconclusive && !deepRes.probeInconclusive) {
-      if (liveRes.pqcScore !== deepRes.pqcScore || liveRes.grade !== deepRes.grade) {
-        hostFailures.push(
-          `live/deep score drift (live=${liveRes.pqcScore} ${liveRes.grade} [${liveGroup}, ${liveFallback}, ${liveRes.negotiatedProtocol || 'Unknown'}], deep=${deepRes.pqcScore} ${deepRes.grade} [${deepGroup}, ${deepFallback}, ${deepRes.negotiatedProtocol || 'Unknown'}])`
-        );
-      }
-    }
-
     // 4. Attribution sanity on known CDNs
     if (expectCdn && deepRes.terminationLayer !== 'edge_cdn') {
       hostFailures.push(`expected terminationLayer='edge_cdn', got '${deepRes.terminationLayer}'`);
@@ -150,10 +179,11 @@ async function main() {
       host,
       nativeProto: nativeTruth.reachable ? nativeTruth.protocol : 'UNREACHABLE',
       liveProto: liveRes.probeInconclusive ? 'TIMEOUT' : (liveRes.negotiatedProtocol || 'Unknown'),
-      liveScore: liveRes.probeInconclusive ? 'N/A' : `${liveRes.pqcScore} (${liveRes.grade})`,
-      deepScore: deepRes.probeInconclusive ? 'N/A' : `${deepRes.pqcScore} (${deepRes.grade})`,
+      liveScore: liveRes.pqcScore == null ? 'N/A' : `${liveRes.pqcScore} (${liveRes.grade})`,
+      deepScore: deepRes.pqcScore == null ? 'N/A' : `${deepRes.pqcScore} (${deepRes.grade})`,
       liveGroup,
       deepGroup,
+      liveFallback,
       deepFallback,
       edge: deepRes.terminationProvider ? `${deepRes.terminationLayer}:${deepRes.terminationProvider}` : deepRes.terminationLayer,
       pass: hostFailures.length === 0 ? 'PASS' : 'FAIL',
@@ -178,7 +208,9 @@ async function main() {
   console.log('[verify-pqc-live-parity] ALL LIVE-PARITY ASSERTIONS PASSED.');
 }
 
-main().catch((err) => {
-  console.error('[verify-pqc-live-parity] Fatal error:', err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error('[verify-pqc-live-parity] Fatal error:', err);
+    process.exit(1);
+  });
+}
