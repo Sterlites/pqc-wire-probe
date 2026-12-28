@@ -4,18 +4,18 @@ Zero-dependency pure-Node.js (`>= 20.0.0`) RFC 8446 TLS 1.3 Post-Quantum Cryptog
 
 Live public observatory: **https://siteforensic.tech/pqc-index**
 
-## Empirical Baseline Findings (`1199`-Domain Snapshot)
+## Empirical Baseline Findings (`1197`-Domain Snapshot)
 
-Automatically computed from `data/pqc-index.json` (snapshot `2026-12-22T14:29:19.131Z`, probe `2.5.0-rfc8446-fips203`):
+Automatically computed from `data/pqc-index.json` (snapshot `2026-12-28T15:01:32.315Z`, probe `2.5.0-rfc8446-fips203`):
 
 | Metric | Measured Result |
 | --- | --- |
-| Scored domains | **1199 / 1200** (1 unreachable) |
-| NIST FIPS 203 (`X25519MLKEM768`) adoption | **70%** (838 / 1199) |
-| Edge/CDN inheritance among FIPS 203 hosts | **80%** (667 / 838 via `edge_cdn`; Cloudflare alone: 297 / 838, 35%) |
-| TLS 1.2-only hosts (no TLS 1.3) | **162** (14%), including **4** non-PFS RSA hosts (`huawei.com`, `jio.com`, `stanford.edu`, `energy.gov`) |
+| Scored domains | **1197 / 1200** (3 unreachable) |
+| NIST FIPS 203 (`X25519MLKEM768`) adoption | **70%** (840 / 1197) |
+| Edge/CDN inheritance among FIPS 203 hosts | **80%** (672 / 840 via `edge_cdn`; Cloudflare alone: 298 / 840, 35%) |
+| TLS 1.2-only hosts (no TLS 1.3) | **160** (13%), including **4** non-PFS RSA hosts (`huawei.com`, `jio.com`, `stanford.edu`, `energy.gov`) |
 | TLS 1.2 downgrade fallback enabled | **99%** |
-| Apex-to-WWW Split-Edge Gaps detected | **203** (bare apex non-PQC while canonical `www.` negotiates FIPS 203) |
+| Apex-to-WWW Split-Edge Gaps detected | **201** (bare apex non-PQC while canonical `www.` negotiates FIPS 203) |
 
 ## Measured Throughput & Compute Profile
 
@@ -138,7 +138,7 @@ openssl s_client -connect cloudflare.com:443 -servername cloudflare.com \
 
 ## Batch Observatory CLI & CC0 Dataset
 
-The `data/` directory contains the latest snapshot of the 1199-domain Post-Quantum Readiness Observatory (`data/pqc-index.json`) and seed list (`data/seed-domains.csv`), dedicated to the public domain under **CC0 1.0 Universal** (see `DATA-LICENSE`).
+The `data/` directory contains the latest snapshot of the 1197-domain Post-Quantum Readiness Observatory (`data/pqc-index.json`) and seed list (`data/seed-domains.csv`), dedicated to the public domain under **CC0 1.0 Universal** (see `DATA-LICENSE`).
 
 Re-run or extend the batch audit locally:
 
