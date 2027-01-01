@@ -65,7 +65,7 @@ export interface PqcReadinessResult {
     hndlRisk: HndlRiskLevel;
     complianceTier?: PqcComplianceTier;
     probeInconclusive?: boolean;
-    scoreUnavailableReason?: 'certificate_unavailable';
+    scoreUnavailableReason?: 'certificate_unavailable' | 'tls12_unavailable';
     probeError?: string | null;
     negotiatedProtocol?: 'TLSv1.3' | 'TLSv1.2' | null;
     tls13Supported: boolean;

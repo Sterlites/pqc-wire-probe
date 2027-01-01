@@ -86,7 +86,7 @@ export interface PqcReadinessResult {
   hndlRisk: HndlRiskLevel;
   complianceTier?: PqcComplianceTier;
   probeInconclusive?: boolean;
-  scoreUnavailableReason?: 'certificate_unavailable';
+  scoreUnavailableReason?: 'certificate_unavailable' | 'tls12_unavailable';
   probeError?: string | null;
   negotiatedProtocol?: 'TLSv1.3' | 'TLSv1.2' | null;
   tls13Supported: boolean;
@@ -803,7 +803,7 @@ function extractCertSignatureAlgorithm(cert: any, keyAlgorithm: string | null): 
   return `${keyAlgorithm} (Classical WebPKI)`;
 }
 
-const TRANSIENT_CERT_ERRORS = new Set([
+const TRANSIENT_PROBE_ERRORS = new Set([
   'cert_probe_timeout', 'tls_socket_timeout', 'ETIMEDOUT', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'EAI_AGAIN',
 ]);
 
@@ -924,11 +924,20 @@ export function classifyTls12CipherPfs(allowed: boolean | null, cipher: string |
   return 'rsa_no_pfs';
 }
 
-function probeTls12Fallback(host: string, timeoutMs: number, port: number = 443): Promise<Tls12ProbeResult> {
+async function probeTls12Fallback(host: string, timeoutMs: number, port: number): Promise<Tls12ProbeResult> {
+  const deadline = Date.now() + timeoutMs;
+  const first = await tryTls12Fallback(host, timeoutMs, port);
+  const remaining = deadline - Date.now();
+  // A dropped connection says nothing about protocol support. Retry at most
+  // once inside this sub-probe's original budget, never after a TLS decision.
+  return first.retryable && remaining >= 100 ? tryTls12Fallback(host, remaining, port) : first;
+}
+
+function tryTls12Fallback(host: string, timeoutMs: number, port: number): Promise<Tls12ProbeResult & { retryable?: boolean }> {
   return new Promise((resolve) => {
     let settled = false;
     let socket: tls.TLSSocket | null = null;
-    const finish = (val: Tls12ProbeResult) => {
+    const finish = (val: Tls12ProbeResult & { retryable?: boolean }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -956,7 +965,7 @@ function probeTls12Fallback(host: string, timeoutMs: number, port: number = 443)
         () => {
           const proto = socket?.getProtocol();
           const cipherName = socket?.getCipher()?.name || null;
-          const allowed = proto === 'TLSv1.2';
+          const allowed = proto === 'TLSv1.2' ? true : null;
           finish({
             allowed,
             cipher: allowed ? cipherName : null,
@@ -964,7 +973,15 @@ function probeTls12Fallback(host: string, timeoutMs: number, port: number = 443)
           });
         }
       );
-      socket.on('error', () => finish({ allowed: false, cipher: null, pfsPosture: 'disabled' }));
+      socket.on('error', (error: NodeJS.ErrnoException) => {
+        // Only a peer protocol-version alert establishes a refusal. A generic
+        // handshake failure can also mean no shared cipher or a transient reset.
+        if (error.code === 'ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION') {
+          finish({ allowed: false, cipher: null, pfsPosture: 'disabled' });
+        } else {
+          finish({ allowed: null, cipher: null, pfsPosture: 'unknown', retryable: TRANSIENT_PROBE_ERRORS.has(error.code ?? '') });
+        }
+      });
       socket.setTimeout(timeoutMs, () => finish({ allowed: null, cipher: null, pfsPosture: 'unknown' }));
     } catch {
       finish({ allowed: null, cipher: null, pfsPosture: 'unknown' });
@@ -1513,7 +1530,7 @@ export async function probePqcReadiness(
   // The wire handshake can succeed before the independent certificate check times out.
   // Retry a transient collection failure once, never a completed invalid certificate.
   const rawWireParsed = Boolean(wireProbe.reachable && (wireProbe.tls13Supported || wireProbe.negotiatedProtocol === 'TLSv1.2'));
-  if (!certDetails.reachable && (!rawWireParsed || TRANSIENT_CERT_ERRORS.has(certDetails.errorReason ?? ''))) {
+  if (!certDetails.reachable && (!rawWireParsed || TRANSIENT_PROBE_ERRORS.has(certDetails.errorReason ?? ''))) {
     // Preserve the existing deep native fallback when neither handshake completed.
     const remainingBudget = mode === 'deep' && !rawWireParsed
       ? 3500
@@ -1581,9 +1598,10 @@ export async function probePqcReadiness(
     ? wireProbe.errorReason || certDetails.errorReason || 'probe_unreachable'
     : null;
 
-  // An unobserved certificate is neither invalid nor evidence of a lower score.
+  // Keep the observed exchange even if an independent scoring input is missing.
   const certificateUnavailable = !probeInconclusive && certDetails.valid === null;
-  const { pqcScore, scoreBreakdown } = probeInconclusive || certificateUnavailable
+  const tls12Unavailable = !probeInconclusive && tls12Res.pfsPosture === 'unknown';
+  const { pqcScore, scoreBreakdown } = probeInconclusive || certificateUnavailable || tls12Unavailable
     ? { pqcScore: null as number | null, scoreBreakdown: [] as PqcScoreBreakdownItem[] }
     : computePqcScoreBreakdown({
         certValid: certDetails.valid === true,
@@ -1631,7 +1649,7 @@ export async function probePqcReadiness(
     // Never misclassify an observed FIPS 203 hybrid key exchange as legacy_critical due to X.509 cert warnings
     status = 'quantum_safe_transport';
     statusLabel = `Quantum-Safe Transport (FIPS 203${certWarningSuffix})`;
-    hndlRisk = tls12Res.allowed ? 'MODERATE' : 'LOW';
+    hndlRisk = tls12Unavailable ? 'UNKNOWN' : tls12Res.allowed ? 'MODERATE' : 'LOW';
   } else if (pqcKeyExchangeSupported && isDraftHybrid) {
     status = 'hybrid_transition';
     statusLabel = `Stale Kyber Draft — Upgrade to FIPS 203${certWarningSuffix}`;
@@ -1710,6 +1728,13 @@ export async function probePqcReadiness(
                   'Install a valid CA-signed certificate, enforce TLS 1.3, and enable X25519MLKEM768 hybrid key exchange.',
               };
 
+  if (tls12Unavailable) {
+    if (status === 'quantum_safe_transport') {
+      executiveVerdict.hndlExposure = 'The TLS 1.3 exchange was verified. TLS 1.2 fallback remains unverified.';
+    }
+    executiveVerdict.regulatoryAlignment = 'TLS 1.2 fallback could not be verified. The PQC score is unavailable.';
+    executiveVerdict.recommendedAction = 'Retry the probe to complete the TLS 1.2 check.';
+  }
   if (certificateUnavailable) {
     executiveVerdict.regulatoryAlignment = 'Certificate authentication could not be verified. The PQC score is unavailable.';
     executiveVerdict.recommendedAction = 'Retry the probe to complete the certificate check.';
@@ -1753,7 +1778,8 @@ export async function probePqcReadiness(
     hndlRisk,
     complianceTier,
     ...(probeInconclusive ? { probeInconclusive: true, probeError } : {}),
-    ...(certificateUnavailable ? { scoreUnavailableReason: 'certificate_unavailable' as const } : {}),
+    ...(certificateUnavailable ? { scoreUnavailableReason: 'certificate_unavailable' as const } :
+      tls12Unavailable ? { scoreUnavailableReason: 'tls12_unavailable' as const } : {}),
     negotiatedProtocol,
     tls13Supported,
     tls12FallbackAllowed: tls12Res.allowed,

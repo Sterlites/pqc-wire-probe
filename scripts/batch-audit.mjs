@@ -410,7 +410,7 @@ async function probeViaApi(apiUrl, item, prevEntry, nowIso) {
     }
     const json = await resp.json();
     const pqc = json?.analysis_results?.pqc_readiness;
-    if (!pqc || (typeof pqc.pqcScore !== 'number' && pqc.scoreUnavailableReason !== 'certificate_unavailable')) {
+    if (!pqc || (typeof pqc.pqcScore !== 'number' && !['certificate_unavailable', 'tls12_unavailable'].includes(pqc.scoreUnavailableReason))) {
       throw new Error('Missing pqc_readiness in API response');
     }
     return normalizePqcEntry(item, pqc, prevEntry, nowIso);
